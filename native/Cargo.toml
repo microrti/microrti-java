@@ -28,5 +28,8 @@ unsafe_code = "deny"
 
 [profile.release]
 debug = false
-# The library travels inside a jar: without the symbols nobody looks up. The exported functions stay.
+# The library travels inside a jar, eight times: without the symbols nobody looks up (the exported functions
+# stay), optimized as one unit. On macOS ARM64, 9.5 MB (3.5 MB compressed) without LTO, 7.2 MB (3.1 MB) with.
 strip = true
+lto = true
+codegen-units = 1
