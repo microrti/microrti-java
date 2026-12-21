@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- The CI runs the interoperability scenario of MicroRTI (a federate written against the standard Java API)
+  with the jar it has just built, against the MicroRTI server (`.github/interop.sh`).
+
 ### Changed
 
 - A tag `vX.Y.Z` publishes the version on Maven Central without a person: the release workflow sends the
