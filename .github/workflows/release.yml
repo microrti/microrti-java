@@ -150,10 +150,12 @@ jobs:
           pattern: native-*
           path: libraries
           merge-multiple: true
+      # The jars are built with the newest long-term support JDK, for Java 11 (maven.compiler.release): its
+      # javadoc, unlike the one of Java 11, gives the same files at every build.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "11"
+          java-version: "25"
       - name: Fetch Maven
         run: |
           for attempt in 1 2 3; do
@@ -165,7 +167,7 @@ jobs:
         run: |
           sed -i -E "1,/^  <version>/ s|^  <version>[^<]*</version>|  <version>$VERSION</version>|" pom.xml
           grep -m1 -x "  <version>$VERSION</version>" pom.xml
-      - name: Build the jars and test the library of Linux x86-64 in the jar
+      - name: Build the jars and test the library of Linux x86-64 in the jar, on Java 25
         run: |
           ./mvnw --batch-mode -Prelease -Dgpg.skip -Dmicrorti.native.prebuilt=libraries \
             "-Dproject.build.outputTimestamp=$TIMESTAMP" verify
@@ -328,10 +330,12 @@ jobs:
         with:
           name: jars
           path: tried
+      # The jars are built with the newest long-term support JDK, for Java 11 (maven.compiler.release): its
+      # javadoc, unlike the one of Java 11, gives the same files at every build.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "11"
+          java-version: "25"
       - name: Fetch Maven
         run: |
           for attempt in 1 2 3; do
@@ -424,10 +428,12 @@ jobs:
         with:
           name: jars
           path: tried
+      # The jars are built with the newest long-term support JDK, for Java 11 (maven.compiler.release): its
+      # javadoc, unlike the one of Java 11, gives the same files at every build.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "11"
+          java-version: "25"
           # settings.xml: the server `central` of the POM, with the user token of the Central Portal.
           server-id: central
           server-username-env-var: MAVEN_CENTRAL_USERNAME
