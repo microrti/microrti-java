@@ -256,30 +256,44 @@ public final class NativeLoader {
 
    /**
     * A copy that stays, under a name made from its content: a file with that name and that content is the
-    * library already, also when another process has it loaded.
+    * library already, also when another process has it loaded. A virtual machine loads one file in one class
+    * loader only: each further class loader of this library in the same virtual machine takes the next name
+    * ({@code -1}, {@code -2}...), which the next run finds again.
     */
    private static void loadKept(Path directory, String file, byte[] library) throws IOException {
-      Path kept = directory.resolve("microrti-java-" + digest(library) + suffix(file));
-      if (!holds(kept, library)) {
-         Path fresh = Files.createTempFile(directory, "microrti-java-", ".tmp");
+      String name = "microrti-java-" + digest(library);
+      for (int n = 0; n < 16; n++) {
+         Path kept = directory.resolve(name + (n == 0 ? "" : "-" + n) + suffix(file));
+         if (!holds(kept, library) && !place(directory, kept, library)) {
+            // The name is taken by a file that cannot be replaced (loaded by another process): the next one.
+            continue;
+         }
          try {
-            Files.write(fresh, library);
-            Files.move(fresh, kept, StandardCopyOption.REPLACE_EXISTING);
-         } catch (IOException e) {
-            // The name is taken by a file that cannot be replaced: load the fresh copy under its own name.
-            loadOwnCopy(fresh, library);
+            loadCopy(kept);
             return;
+         } catch (UnsatisfiedLinkError e) {
+            if (!String.valueOf(e.getMessage()).contains("another classloader")) {
+               throw e;
+            }
          }
       }
-      loadCopy(kept);
+      Path own = Files.createTempFile(directory, "microrti-java-", suffix(file));
+      Files.write(own, library);
+      own.toFile().deleteOnExit();
+      loadCopy(own);
    }
 
-   private static void loadOwnCopy(Path copy, byte[] library) throws IOException {
-      if (!holds(copy, library)) {
-         Files.write(copy, library);
+   /** Puts the library under this name; false when a file that cannot be replaced has it. */
+   private static boolean place(Path directory, Path kept, byte[] library) throws IOException {
+      Path fresh = Files.createTempFile(directory, "microrti-java-", ".tmp");
+      try {
+         Files.write(fresh, library);
+         Files.move(fresh, kept, StandardCopyOption.REPLACE_EXISTING);
+         return true;
+      } catch (IOException e) {
+         Files.deleteIfExists(fresh);
+         return false;
       }
-      copy.toFile().deleteOnExit();
-      loadCopy(copy);
    }
 
    private static boolean holds(Path file, byte[] content) {
