@@ -51,7 +51,9 @@ fn emit(kind: TimeKind, times: &[u64], intervals: &[u64]) {
             inputs.push(raw);
         }
     }
-    for bits in [0x7ff8_0000_0000_0000_u64, 0x7ff0_0000_0000_0001, 0xfff8_0000_0000_0000, 0xffff_ffff_ffff_ffff] {
+    for bits in
+        [0x7ff8_0000_0000_0000_u64, 0x7ff0_0000_0000_0001, 0xfff8_0000_0000_0000, 0xffff_ffff_ffff_ffff]
+    {
         let raw = bits.to_be_bytes().to_vec();
         if !inputs.contains(&raw) {
             inputs.push(raw);
@@ -67,8 +69,10 @@ fn emit(kind: TimeKind, times: &[u64], intervals: &[u64]) {
 
     let times: Vec<LogicalTime> =
         times.iter().map(|bits| kind.decode_time(&bits.to_be_bytes()).expect("an operand decodes")).collect();
-    let intervals: Vec<LogicalTimeInterval> =
-        intervals.iter().map(|bits| kind.decode_interval(&bits.to_be_bytes()).expect("an operand decodes")).collect();
+    let intervals: Vec<LogicalTimeInterval> = intervals
+        .iter()
+        .map(|bits| kind.decode_interval(&bits.to_be_bytes()).expect("an operand decodes"))
+        .collect();
 
     for t in &times {
         println!("{name} time-is-initial {} = {}", hex(&t.encode()), t.is_initial());
@@ -103,16 +107,26 @@ fn emit(kind: TimeKind, times: &[u64], intervals: &[u64]) {
 }
 
 fn main() {
-    println!("# Cross vectors of the standardized logical time types: what the MicroRTI Rust client answers.");
+    println!(
+        "# Cross vectors of the standardized logical time types: what the MicroRTI Rust client answers."
+    );
     println!("#");
-    println!("# Printed by the program `time` of tools/rust-vectors, which calls the Rust crate microrti-core");
-    println!("# {CRATE_VERSION} on the operands below, taken two by two: TimeKind::decode_time and decode_interval,");
+    println!(
+        "# Printed by the program `time` of tools/rust-vectors, which calls the Rust crate microrti-core"
+    );
+    println!(
+        "# {CRATE_VERSION} on the operands below, taken two by two: TimeKind::decode_time and decode_interval,"
+    );
     println!("# LogicalTime::checked_add, checked_sub, distance, cmp, is_initial and is_final,");
-    println!("# LogicalTimeInterval::checked_add, checked_sub, cmp, is_zero and is_epsilon. Make the file again");
+    println!(
+        "# LogicalTimeInterval::checked_add, checked_sub, cmp, is_zero and is_epsilon. Make the file again"
+    );
     println!("# instead of editing it: tools/rust-vectors/Cargo.toml says how.");
     println!("#");
     println!("# <representation> <operation> <operands> = <outcome>");
-    println!("# An operand is an encoded value in hexadecimal. An outcome is an encoded value, true, false, less,");
+    println!(
+        "# An operand is an encoded value in hexadecimal. An outcome is an encoded value, true, false, less,"
+    );
     println!("# equal, greater, or the name of the exception.");
 
     let integer = |values: &[i64]| values.iter().map(|value| *value as u64).collect::<Vec<u64>>();
