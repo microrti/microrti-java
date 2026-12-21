@@ -154,6 +154,8 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
 * Logical times are `HLAinteger64Time` and `HLAfloat64Time`; joining a federation execution with another
   logical time implementation raises `CouldNotCreateLogicalTimeFactory`.
 * A thread waiting in Evoke Callback is not woken by `Thread.interrupt()`; give the wait a bound.
+* Two threads that evoke callbacks of one ambassador at once take turns: the second waits for the first to
+  return, even with a minimum time of zero.
 * A service waits for the answer of the RTI without a time limit of its own.
 * A variable array whose elements take no octets is decoded only when its element count does not exceed the
   octets that follow it; an array made without a factory and without an element has the octet boundary of

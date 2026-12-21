@@ -79,9 +79,9 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
 
 | Tests | What they drive |
 | --- | --- |
-| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI |
-| `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest` | federates of one process on an embedded RTI |
-| `internal/ReleaseTest` | release by the `Cleaner`, released numbers, the exit of the virtual machine (in a child process) |
+| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest`, `ContainersTest`, `JoinTimeFactoryTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI |
+| `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest`, `PrecedenceTest`, `LifecycleTest` | federates of one process on an embedded RTI |
+| `internal/ReleaseTest`, `ReachabilityTest`, `ShutdownTest` | release by the `Cleaner`, released numbers, an ambassador kept while a service runs, the exit of the virtual machine (in a child process) |
 | `NetworkTest`, `ExamplesTest` | the real `microrti` server on every transport, the examples, the `chat` federate written in Rust |
 
 The last row needs the binaries of MicroRTI (`MICRORTI_BIN`, `MICRORTI_CHAT_BIN`, or a checkout built next
