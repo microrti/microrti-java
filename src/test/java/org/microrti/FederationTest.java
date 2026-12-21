@@ -88,7 +88,7 @@ import org.microrti.testing.Federate;
 import org.microrti.testing.Fleet;
 import org.microrti.testing.Foms;
 import org.microrti.testing.Recorder;
-import org.microrti.testing.TestTimes;
+import org.microrti.testing.Times;
 
 /**
  * The services of clauses 4 to 10 of IEEE Std 1516.1-2025 through the standard API, between federates of
@@ -421,21 +421,21 @@ class FederationTest {
       Fleet fleet = new Fleet(regulating.rti);
       assertEquals(0.0, ((HLAfloat64Time) regulating.rti.queryLogicalTime()).getValue());
       assertThrows(InvalidLookahead.class,
-         () -> regulating.rti.enableTimeRegulation(new TestTimes.FloatInterval(-1.0)));
+         () -> regulating.rti.enableTimeRegulation(Times.floatInterval(-1.0)));
       // An interval of the other time implementation is refused before it is sent.
       assertThrows(InvalidLookahead.class,
-         () -> regulating.rti.enableTimeRegulation(new TestTimes.IntegerInterval(1)));
+         () -> regulating.rti.enableTimeRegulation(Times.integerInterval(1)));
       assertThrows(InvalidLookahead.class, () -> regulating.rti.enableTimeRegulation(null));
       assertThrows(TimeRegulationIsNotEnabled.class, regulating.rti::queryLookahead);
-      regulating.rti.enableTimeRegulation(new TestTimes.FloatInterval(1.0));
-      assertEquals(new TestTimes.FloatTime(0.0), regulating.await("timeRegulationEnabled").argument(0));
+      regulating.rti.enableTimeRegulation(Times.floatInterval(1.0));
+      assertEquals(Times.floatTime(0.0), regulating.await("timeRegulationEnabled").argument(0));
       assertThrows(TimeRegulationAlreadyEnabled.class,
-         () -> regulating.rti.enableTimeRegulation(new TestTimes.FloatInterval(1.0)));
-      assertEquals(new TestTimes.FloatInterval(1.0), regulating.rti.queryLookahead());
+         () -> regulating.rti.enableTimeRegulation(Times.floatInterval(1.0)));
+      assertEquals(Times.floatInterval(1.0), regulating.rti.queryLookahead());
       constrained.rti.enableTimeConstrained();
-      assertEquals(new TestTimes.FloatTime(0.0), constrained.await("timeConstrainedEnabled").argument(0));
+      assertEquals(Times.floatTime(0.0), constrained.await("timeConstrainedEnabled").argument(0));
       assertThrows(TimeConstrainedAlreadyEnabled.class, constrained.rti::enableTimeConstrained);
-      assertEquals(new TimeQueryReturn(true, new TestTimes.FloatTime(1.0)), constrained.rti.queryGALT());
+      assertEquals(new TimeQueryReturn(true, Times.floatTime(1.0)), constrained.rti.queryGALT());
       TimeQueryReturn none = regulating.rti.queryGALT();
       assertFalse(none.timeIsValid);
       assertNull(none.time);
@@ -444,32 +444,32 @@ class FederationTest {
       constrained.rti.subscribeInteractionClass(fleet.tick);
       ParameterHandleValueMap five = fleet.parameters(fleet.count, "5");
       assertThrows(InvalidLogicalTime.class,
-         () -> regulating.rti.sendInteraction(fleet.tick, five, new byte[0], new TestTimes.FloatTime(0.5)));
+         () -> regulating.rti.sendInteraction(fleet.tick, five, new byte[0], Times.floatTime(0.5)));
       assertThrows(InvalidLogicalTime.class,
-         () -> regulating.rti.sendInteraction(fleet.tick, five, new byte[0], new TestTimes.IntegerTime(5)));
+         () -> regulating.rti.sendInteraction(fleet.tick, five, new byte[0], Times.integerTime(5)));
       MessageRetractionReturn retraction =
-         regulating.rti.sendInteraction(fleet.tick, five, Fleet.bytes("t5"), new TestTimes.FloatTime(5.0));
+         regulating.rti.sendInteraction(fleet.tick, five, Fleet.bytes("t5"), Times.floatTime(5.0));
       assertTrue(retraction.retractionHandleIsValid);
       regulating.rti.sendInteraction(fleet.tick, fleet.parameters(fleet.count, "3"), Fleet.bytes("t3"),
-         new TestTimes.FloatTime(3.0));
-      assertEquals(new TimeQueryReturn(true, new TestTimes.FloatTime(1.0)), constrained.rti.queryLITS());
+         Times.floatTime(3.0));
+      assertEquals(new TimeQueryReturn(true, Times.floatTime(1.0)), constrained.rti.queryLITS());
 
       // The constrained federate cannot pass the regulating one: no grant yet, and no interaction.
-      constrained.rti.timeAdvanceRequest(new TestTimes.FloatTime(10.0));
+      constrained.rti.timeAdvanceRequest(Times.floatTime(10.0));
       assertThrows(InTimeAdvancingState.class,
-         () -> constrained.rti.timeAdvanceRequest(new TestTimes.FloatTime(11.0)));
-      regulating.rti.timeAdvanceRequest(new TestTimes.FloatTime(20.0));
-      assertEquals(new TestTimes.FloatTime(20.0), regulating.await("timeAdvanceGrant").argument(0));
-      assertEquals(new TestTimes.FloatTime(10.0), constrained.await("timeAdvanceGrant").argument(0));
-      assertEquals(new TestTimes.FloatTime(10.0), constrained.rti.queryLogicalTime());
+         () -> constrained.rti.timeAdvanceRequest(Times.floatTime(11.0)));
+      regulating.rti.timeAdvanceRequest(Times.floatTime(20.0));
+      assertEquals(Times.floatTime(20.0), regulating.await("timeAdvanceGrant").argument(0));
+      assertEquals(Times.floatTime(10.0), constrained.await("timeAdvanceGrant").argument(0));
+      assertEquals(Times.floatTime(10.0), constrained.rti.queryLogicalTime());
       // Both interactions were delivered before the grant, in timestamp order whatever the sending order.
       List<Recorder.Event> all = constrained.recorder.events();
       List<Recorder.Event> received = constrained.named("receiveInteraction");
       assertEquals(2, received.size());
       assertEquals(10, received.get(0).arguments.length, "the callback with a timestamp");
-      assertEquals(new TestTimes.FloatTime(3.0), received.get(0).argument(6));
+      assertEquals(Times.floatTime(3.0), received.get(0).argument(6));
       assertEquals("t3", Fleet.text(received.get(0).argument(2)));
-      assertEquals(new TestTimes.FloatTime(5.0), received.get(1).argument(6));
+      assertEquals(Times.floatTime(5.0), received.get(1).argument(6));
       assertEquals("5", Fleet.text(received.get(1).<ParameterHandleValueMap>argument(1).get(fleet.count)));
       for (Recorder.Event event : received) {
          assertSame(OrderType.TIMESTAMP, event.argument(7));
@@ -479,9 +479,9 @@ class FederationTest {
       assertEquals(retraction.handle, received.get(1).argument(9));
 
       assertThrows(LogicalTimeAlreadyPassed.class,
-         () -> constrained.rti.timeAdvanceRequest(new TestTimes.FloatTime(1.0)));
-      regulating.rti.modifyLookahead(new TestTimes.FloatInterval(2.0));
-      assertEquals(new TestTimes.FloatInterval(2.0), regulating.rti.queryLookahead());
+         () -> constrained.rti.timeAdvanceRequest(Times.floatTime(1.0)));
+      regulating.rti.modifyLookahead(Times.floatInterval(2.0));
+      assertEquals(Times.floatInterval(2.0), regulating.rti.queryLookahead());
       regulating.rti.disableTimeRegulation();
       assertThrows(TimeRegulationIsNotEnabled.class, regulating.rti::disableTimeRegulation);
       constrained.rti.disableTimeConstrained();
@@ -495,13 +495,13 @@ class FederationTest {
       creator.handle = creator.rti.joinFederationExecution("test", "Counted-" + federation);
       assertTrue(creator.rti.getTimeFactory() instanceof HLAinteger64TimeFactory);
       assertThrows(InvalidLookahead.class,
-         () -> creator.rti.enableTimeRegulation(new TestTimes.FloatInterval(1.0)));
-      creator.rti.enableTimeRegulation(new TestTimes.IntegerInterval(2));
+         () -> creator.rti.enableTimeRegulation(Times.floatInterval(1.0)));
+      creator.rti.enableTimeRegulation(Times.integerInterval(2));
       assertEquals(0, creator.<HLAinteger64Time>awaitArgument("timeRegulationEnabled", 0).getValue());
-      creator.rti.timeAdvanceRequest(new TestTimes.IntegerTime(7));
-      assertEquals(new TestTimes.IntegerTime(7), creator.await("timeAdvanceGrant").argument(0));
-      assertEquals(new TestTimes.IntegerTime(7), creator.rti.queryLogicalTime());
-      assertEquals(new TestTimes.IntegerInterval(2), creator.rti.queryLookahead());
+      creator.rti.timeAdvanceRequest(Times.integerTime(7));
+      assertEquals(Times.integerTime(7), creator.await("timeAdvanceGrant").argument(0));
+      assertEquals(Times.integerTime(7), creator.rti.queryLogicalTime());
+      assertEquals(Times.integerInterval(2), creator.rti.queryLookahead());
    }
 
    // ---- Clause 9: data distribution management ----

@@ -49,7 +49,7 @@ import org.microrti.testing.Federate;
 import org.microrti.testing.Fleet;
 import org.microrti.testing.Foms;
 import org.microrti.testing.Recorder;
-import org.microrti.testing.TestTimes;
+import org.microrti.testing.Times;
 
 /**
  * Federates over the network: the standard API against the real {@code microrti} server, on every
@@ -179,11 +179,11 @@ class NetworkTest {
       assertArrayEquals(big, watcher.await("receiveInteraction").<ParameterHandleValueMap>argument(1).get(fleet.text));
 
       // A time-managed exchange through the wire: logical times travel in both directions.
-      owner.rti.enableTimeRegulation(new TestTimes.FloatInterval(1.0));
-      assertEquals(new TestTimes.FloatTime(0.0), owner.await("timeRegulationEnabled").argument(0));
-      owner.rti.timeAdvanceRequest(new TestTimes.FloatTime(2.5));
-      assertEquals(new TestTimes.FloatTime(2.5), owner.await("timeAdvanceGrant").argument(0));
-      assertEquals(new TestTimes.FloatTime(2.5), owner.rti.queryLogicalTime());
+      owner.rti.enableTimeRegulation(Times.floatInterval(1.0));
+      assertEquals(Times.floatTime(0.0), owner.await("timeRegulationEnabled").argument(0));
+      owner.rti.timeAdvanceRequest(Times.floatTime(2.5));
+      assertEquals(Times.floatTime(2.5), owner.await("timeAdvanceGrant").argument(0));
+      assertEquals(Times.floatTime(2.5), owner.rti.queryLogicalTime());
 
       assertThrows(FederatesCurrentlyJoined.class, () -> watcher.rti.destroyFederationExecution("Network"));
       owner.rti.resignFederationExecution(ResignAction.DELETE_OBJECTS);

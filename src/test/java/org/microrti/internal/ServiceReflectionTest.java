@@ -24,7 +24,7 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.microrti.testing.Foms;
-import org.microrti.testing.TestTimes;
+import org.microrti.testing.Times;
 
 /**
  * Every generated service, driven through the standard interface against the scripted link: the request it
@@ -73,10 +73,10 @@ class ServiceReflectionTest {
          return Collections.singleton("name");
       }
       if (type == LogicalTime.class) {
-         return new TestTimes.FloatTime(3.0);
+         return Times.floatTime(3.0);
       }
       if (type == LogicalTimeInterval.class) {
-         return new TestTimes.FloatInterval(1.0);
+         return Times.floatInterval(1.0);
       }
       if (type == RangeBounds.class) {
          return new RangeBounds(1, 2);
