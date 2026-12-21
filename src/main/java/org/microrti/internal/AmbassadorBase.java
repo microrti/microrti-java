@@ -60,21 +60,23 @@ import hla.rti1516_2025.exceptions.Unauthorized;
 import hla.rti1516_2025.exceptions.UnsupportedCallbackModel;
 import hla.rti1516_2025.time.HLAfloat64Interval;
 import hla.rti1516_2025.time.HLAfloat64Time;
+import hla.rti1516_2025.time.HLAfloat64TimeFactory;
 import hla.rti1516_2025.time.HLAinteger64Interval;
 import hla.rti1516_2025.time.HLAinteger64Time;
+import hla.rti1516_2025.time.HLAinteger64TimeFactory;
 import hla.rti1516_2025.time.LogicalTime;
 import hla.rti1516_2025.time.LogicalTimeFactory;
-import hla.rti1516_2025.time.LogicalTimeFactoryFactory;
 import hla.rti1516_2025.time.LogicalTimeInterval;
 import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import java.util.Objects;
-import java.util.ServiceConfigurationError;
-import java.util.ServiceLoader;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import org.microrti.internal.time.Float64TimeFactory;
+import org.microrti.internal.time.Integer64TimeFactory;
 import org.microrti.internal.wire.ProtoReader;
 import org.microrti.internal.wire.ProtoWriter;
 import org.microrti.internal.wire.WireException;
@@ -94,7 +96,10 @@ import org.microrti.internal.wire.WireException;
  *
  * <p><b>Release.</b> The native ambassador is released when this object becomes unreachable, which ends its
  * connection as {@link #close} does. A connection in the HLA_IMMEDIATE model keeps the object reachable:
- * its thread delivers to it.
+ * its thread delivers to it. Every method that hands {@link #handle} to the native library keeps this object
+ * reachable until the native call has returned ({@link Reference#reachabilityFence}): a service, above all a
+ * long Evoke, may be the last use of the ambassador, and compiled code would otherwise let it be collected,
+ * and its connection closed, while the call still runs.
  */
 abstract class AmbassadorBase implements AutoCloseable {
    private static final System.Logger LOG = System.getLogger("org.microrti");
@@ -221,6 +226,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          return Native.state(handle);
       } catch (NativeException e) {
          return 0;
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -280,7 +287,12 @@ abstract class AmbassadorBase implements AutoCloseable {
     * @throws WireException the response cannot be read, or belongs to another service
     */
    final ProtoReader exchange(ProtoWriter request, int responseField) throws WireException {
-      ProtoReader response = new ProtoReader(Native.call(handle, request.toByteArray()));
+      ProtoReader response;
+      try {
+         response = new ProtoReader(Native.call(handle, request.toByteArray()));
+      } finally {
+         Reference.reachabilityFence(this);
+      }
       ProtoReader found = null;
       for (int field; (field = response.next()) != 0; ) {
          if (field == 1) {
@@ -311,28 +323,25 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    // ---- Logical times ----
 
-   private static LogicalTimeFactory<?, ?> findTimeFactory(String name) {
-      try {
-         LogicalTimeFactory<?, ?> factory = LogicalTimeFactoryFactory.getLogicalTimeFactory(name);
-         if (factory != null) {
-            return factory;
-         }
-      } catch (RuntimeException | ServiceConfigurationError e) {
-         // Look where this library was loaded from.
+   private static final Integer64TimeFactory INTEGER64_TIMES = new Integer64TimeFactory();
+
+   private static final Float64TimeFactory FLOAT64_TIMES = new Float64TimeFactory();
+
+   /**
+    * The factory of this library for the logical time implementation of a federation execution, or null for
+    * one it does not have. Not looked up as a service: another library on the class path may register a
+    * factory under the same name, and its times would neither be those the native library encodes nor be
+    * refused by it.
+    */
+   private static LogicalTimeFactory<?, ?> timeFactoryNamed(String name) {
+      switch (name) {
+         case HLAinteger64TimeFactory.NAME:
+            return INTEGER64_TIMES;
+         case HLAfloat64TimeFactory.NAME:
+            return FLOAT64_TIMES;
+         default:
+            return null;
       }
-      try {
-         @SuppressWarnings("rawtypes")
-         ServiceLoader<LogicalTimeFactory> factories =
-            ServiceLoader.load(LogicalTimeFactory.class, AmbassadorBase.class.getClassLoader());
-         for (LogicalTimeFactory<?, ?> factory : factories) {
-            if (name.equals(factory.getName())) {
-               return factory;
-            }
-         }
-      } catch (RuntimeException | ServiceConfigurationError e) {
-         // No factory.
-      }
-      return null;
    }
 
    /**
@@ -505,6 +514,8 @@ abstract class AmbassadorBase implements AutoCloseable {
             raise(exception, AlreadyConnected.class);
             raise(exception, CallNotAllowedFromWithinCallback.class);
             throw unexpected(e);
+         } finally {
+            Reference.reachabilityFence(this);
          }
          // A connection that was lost and whose Connection Lost was never delivered ends here.
          Connection previous = current.getAndSet(connection);
@@ -571,6 +582,8 @@ abstract class AmbassadorBase implements AutoCloseable {
             raise(exception, FederateIsExecutionMember.class);
             raise(exception, CallNotAllowedFromWithinCallback.class);
             throw unexpected(e);
+         } finally {
+            Reference.reachabilityFence(this);
          }
          if (connection != null) {
             end(connection);
@@ -619,6 +632,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          Native.close(handle);
       } catch (NativeException e) {
          LOG.log(System.Logger.Level.DEBUG, "could not close an RTI ambassador", e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -743,6 +758,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          raise(exception, NotConnected.class);
          raise(exception, CallNotAllowedFromWithinCallback.class);
          throw unexpected(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
       byte[] federate = null;
       String timeName = "";
@@ -763,16 +780,19 @@ abstract class AmbassadorBase implements AutoCloseable {
       } catch (WireException e) {
          throw malformed(e);
       }
-      LogicalTimeFactory<?, ?> factory = findTimeFactory(timeName);
+      LogicalTimeFactory<?, ?> factory = timeFactoryNamed(timeName);
       if (factory == null) {
-         // The RTI considers the federate joined, but this ambassador cannot serve it: undo the join.
+         // The RTI considers the federate joined, but this ambassador cannot serve it: undo the join. The
+         // native library refuses such a join already; this is in case it accepts more one day.
          try {
             Native.resign(handle, Enums.resignAction(ResignAction.NO_ACTION));
          } catch (NativeException e) {
             LOG.log(System.Logger.Level.WARNING, "could not resign after a join that cannot be used", e);
+         } finally {
+            Reference.reachabilityFence(this);
          }
          throw new CouldNotCreateLogicalTimeFactory("the federation execution uses the logical time implementation "
-            + timeName + ", and no LogicalTimeFactory with that name is registered as a service");
+            + timeName + ", which this library does not have");
       }
       timeFactory = factory;
       return new Handles.Federate(federate);
@@ -799,6 +819,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          raise(exception, NotConnected.class);
          raise(exception, CallNotAllowedFromWithinCallback.class);
          throw unexpected(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -833,6 +855,10 @@ abstract class AmbassadorBase implements AutoCloseable {
          RTIexception exception = Exceptions.create(e.name(), e.details());
          raise(exception, CallNotAllowedFromWithinCallback.class);
          throw unexpected(e);
+      } finally {
+         // The federate ambassador receives its callbacks through this object, held weakly by the native
+         // library: it must outlive the evoke even when the evoke is its last use.
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -844,6 +870,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          raise(exception, SaveInProgress.class);
          raise(exception, RestoreInProgress.class);
          throw unexpected(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -855,6 +883,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          raise(exception, SaveInProgress.class);
          raise(exception, RestoreInProgress.class);
          throw unexpected(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -879,6 +909,8 @@ abstract class AmbassadorBase implements AutoCloseable {
             LOG.log(System.Logger.Level.WARNING, "the callback thread of an RTI ambassador stops", e);
             end(connection);
             return;
+         } finally {
+            Reference.reachabilityFence(this);
          }
       }
    }

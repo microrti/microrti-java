@@ -4,11 +4,16 @@
 package org.microrti.internal;
 
 import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import org.microrti.MicroRtiAmbassador;
 
 /**
  * One RTI inside the process, as the native library holds it. The public class is
  * {@code org.microrti.EmbeddedRti}; this one is not part of the API.
+ *
+ * <p>Each method that hands {@link #handle} to the native library keeps this object reachable until the call
+ * has returned ({@link Reference#reachabilityFence}): otherwise its release could run between the read of
+ * the number and the native call, which would then find no RTI.
  */
 public final class EmbeddedCore {
    private static final Cleaner CLEANER = Cleaner.create();
@@ -59,6 +64,8 @@ public final class EmbeddedCore {
          return MicroRtiFactory.embeddedAmbassador(handle);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -73,6 +80,8 @@ public final class EmbeddedCore {
          Native.embeddedRegister(handle, scheme);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -82,6 +91,8 @@ public final class EmbeddedCore {
          Native.embeddedSetFomUrlPolicy(handle, kind, directory);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -91,6 +102,8 @@ public final class EmbeddedCore {
          return Native.embeddedFomUrlPolicy(handle);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -100,6 +113,8 @@ public final class EmbeddedCore {
          Native.embeddedSetFomUrlTimeout(handle, seconds);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -109,6 +124,8 @@ public final class EmbeddedCore {
          return Native.embeddedFomUrlTimeout(handle);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
