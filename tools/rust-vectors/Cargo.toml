@@ -1,0 +1,24 @@
+# Prints the cross vectors of the tests: what the Rust crates of MicroRTI answer, to which the Java classes
+# are compared octet for octet (RustVectorsTest for the logical times, CrossVectorsTest for the encoding
+# helpers). Not part of the build of the Java client. It needs a Rust toolchain and the crates of crates.io
+# named below. To make the two files again, from the root of the repository:
+#
+#   cargo run --locked --quiet --manifest-path tools/rust-vectors/Cargo.toml --bin time \
+#     > src/test/resources/org/microrti/internal/time/rust-vectors.txt
+#   cargo run --locked --quiet --manifest-path tools/rust-vectors/Cargo.toml --bin encoding \
+#     > src/test/resources/org/microrti/internal/encoding/rust-vectors.txt
+#
+# For another version of the crates: change the two versions below and CRATE_VERSION in src/bin/*.rs, run
+# `cargo update` in this directory, and commit Cargo.lock with the new vectors.
+[package]
+name = "rust-vectors"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+microrti-core = "=0.7.0"
+microrti-encoding = "=0.7.0"
+
+# A package of its own: not a member of a workspace above it.
+[workspace]

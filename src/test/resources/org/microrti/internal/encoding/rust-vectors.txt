@@ -1,11 +1,8 @@
 # Encodings made by the Rust crate microrti-encoding 0.7.0, to which the Java elements are
 # compared octet for octet (CrossVectorsTest).
 #
-# Made by the program of the directory rust-vectors, next to this file. To make the file again:
-# copy that directory out of the repository, then in the copy:
-#     cargo run --quiet > rust-vectors.txt
-# and put the result back here. It needs a Rust toolchain and the crates of crates.io named in
-# its Cargo.toml.
+# Printed by the program `encoding` of tools/rust-vectors. Make the file again instead of editing
+# it: tools/rust-vectors/Cargo.toml says how.
 #
 # One vector per line: name, octet boundary, "=", the octets in hexadecimal.
 octet 1 = ab

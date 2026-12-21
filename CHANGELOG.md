@@ -14,6 +14,9 @@ The first version, on top of the MicroRTI Rust crates 0.7.0.
   `RtiFactoryFactory` under the name `MicroRTI`, and an `RTIambassador` with every service of clauses 4 to
   10, each with exactly the exceptions of its signature.
 - Every callback of `FederateAmbassador`, in the callback models `HLA_EVOKED` and `HLA_IMMEDIATE`.
+- The logical times `HLAinteger64Time` and `HLAfloat64Time`, found by `LogicalTimeFactoryFactory`.
+- The encoding helpers of the standard, every element of `hla.rti1516_2025.encoding`, given by
+  `RtiFactory.getEncoderFactory()`.
 - Connections to any HLA 4 RTI over the Federate Protocol: TCP, TLS, WebSocket and secure WebSocket,
   selected by the RTI address.
 - `org.microrti.EmbeddedRti`: an RTI inside the process, reached by its ambassadors, by the RTI address
