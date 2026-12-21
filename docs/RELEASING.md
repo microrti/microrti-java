@@ -53,7 +53,8 @@ release): move them to the release of the crates when it exists.
 5. **Workflow.** The release workflow checks that the tag, the POM and the crate have the same version and
    that the changelog has its section; builds the eight libraries; assembles the jar and runs the tests on
    it; tries it with a JDK alone on Linux, macOS and Windows (x86-64 and ARM64), on AlmaLinux 8 and on
-   Alpine Linux; rehearses the signed bundle with a throwaway key. If any of that fails, nothing is sent:
+   Alpine Linux; runs the test suite on the libraries taken out of it on each of those systems but
+   AlmaLinux; rehearses the signed bundle with a throwaway key. If any of that fails, nothing is sent:
    fix, delete the tag and tag again.
 6. **Sending.** The job *send the bundle to the Central Portal* rebuilds the jars, checks that they are the
    tried ones byte for byte, signs them with the key of the project and sends the bundle to the Portal. The
@@ -68,8 +69,12 @@ release): move them to the release of the crates when it exists.
 
 * Each library is built on its own platform; the libraries of Linux in the images of the Python wheels
   (`manylinux_2_28`, `musllinux_1_2`), which fixes the oldest glibc and musl they need.
-* The jar holds exactly the eight libraries, and the whole test suite passes on the libraries taken out of
-  it, on each of the six systems.
+* The jar holds exactly the eight libraries, and the test suite passes on the libraries taken out of it,
+  each on its own platform: on Linux (glibc), macOS and Windows, x86-64 and ARM64, with Java 11 of the
+  runners, and for the two libraries for musl in Alpine Linux containers (x86-64 and ARM64) with the Java 11
+  of Alpine. Every test runs there but the 13 that need the `microrti` server and the `chat` federate (12
+  of `NetworkTest`, one of `ExamplesTest`): the CI runs those on Linux (glibc), macOS and Windows, on
+  libraries it builds itself, and nothing runs them on musl.
 * `examples/hello/Hello.java` runs with `java -cp microrti-X.Y.Z.jar` and nothing else (no Rust, no Maven),
   on Java 11 and 25, copying the library to the directory of temporary files and to a directory whose
   name has spaces and letters outside ASCII; in containers, on the JDKs of AlmaLinux 8 (glibc 2.28) and of

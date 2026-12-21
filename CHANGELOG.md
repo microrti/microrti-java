@@ -10,6 +10,9 @@ All notable changes to this project are documented in this file. The format is b
 
 - A tag `vX.Y.Z` publishes the version on Maven Central without a person: the release workflow sends the
   tried and signed files to the Central Portal, which publishes them once validated (`docs/RELEASING.md`).
+- The release workflow runs the test suite on the two libraries for musl too, in Alpine Linux containers;
+  they were only tried with `Hello`. Each of the eight libraries of the jar now passes the suite on its
+  platform before the jar is sent.
 
 ## [0.1.0] - 2026-12-21
 
