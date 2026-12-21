@@ -17,7 +17,7 @@ env:
   CARGO_INCREMENTAL: "0"
   # The release of MicroRTI whose `microrti` server and `chat` federate the network tests run against.
   # The archives of the server and their SHA-256 in the matrix below are the ones of that release.
-  MICRORTI_REF: v0.7.0
+  MICRORTI_REF: v0.7.1
 
 jobs:
   checks:
@@ -79,33 +79,33 @@ jobs:
             runner: ubuntu-24.04
             jdk: temurin
             server: microrti-x86_64-unknown-linux-gnu.tar.gz
-            sha256: 974f81def68022ee2f6267559e47a5a9efcb6e03e860cd3e24275460057c6b78
+            sha256: 50aabeb341513eb260e112a65bb37024130ab7babf3fef8038a8828c259ed9b7
           - name: linux-aarch64
             runner: ubuntu-24.04-arm
             jdk: temurin
             server: microrti-aarch64-unknown-linux-gnu.tar.gz
-            sha256: 3df320d681437b504b664f6aa87f5a14b78ab8ad136b52ad6f3fc666c5fbbb6a
+            sha256: 3516eb1d8c21456a8d392cc76c3c40a17d161aa854f3cca114e9205ab56703e5
           - name: macos-aarch64
             runner: macos-15
             jdk: temurin
             server: microrti-aarch64-apple-darwin.tar.gz
-            sha256: b377aed20a7d6f9d728204cda3607a83838bec7214cdc6dde9503059c9866a02
+            sha256: 3cfc33ab051213c4c24c03b48fac550223450d568c423f4a8d3c142fafb7bb2f
           - name: macos-x86_64
             runner: macos-15-intel
             jdk: temurin
             server: microrti-x86_64-apple-darwin.tar.gz
-            sha256: 2f3abae192c0681e886218c0ef606de54c650b5311fd29109ff4b45be33ad2d1
+            sha256: 741a5a899d11b530834dc399728a4c9f1bdb588532f16293d9c29fb1359c3f4a
           - name: windows-x86_64
             runner: windows-2025
             jdk: temurin
             server: microrti-x86_64-pc-windows-msvc.zip
-            sha256: ae142a8615b5bdb3944f404ef89c2ce3b37316850376267f2fd893c069cdcd9f
+            sha256: 4a3948f4fc322ae7b2e4bbca5f93cdd18e7c250265f230486a25d7c34f71ae04
           - name: windows-aarch64
             runner: windows-11-arm
             # Temurin has no JDK 11 for Windows on ARM64.
             jdk: microsoft
             server: microrti-aarch64-pc-windows-msvc.zip
-            sha256: a238e18167afdecc61a08fd781950bcb2a4bfa810d46caba11cf1fbd2df25436
+            sha256: b14a54c27f0d22c26248917951d492d0059b3d105ed6f269996bf13749b41eff
     defaults:
       run:
         shell: bash

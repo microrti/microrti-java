@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
 The first version, for Java 11 or newer, on top of the Rust crates 0.7.1 of MicroRTI (`microrti-client`,
 `microrti-proto`).
 
