@@ -113,8 +113,11 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   the six of 12.8. An exception thrown by a callback is reported to the RTI as `FederateInternalError`
   and logged (`System.Logger` `org.microrti`); it does not stop the delivery.
 * **Null arguments.** A null user-supplied tag is the empty tag, as federates written for other libraries
-  expect; any other null argument is a `NullPointerException` that names it. Tags delivered by callbacks
-  are never null.
+  expect. A null logical time or lookahead, like one of the other time implementation, is no time of the
+  federation execution: the RTI refuses it with `InvalidLogicalTime` or `InvalidLookahead`, or with an
+  exception listed after these in the signature when one applies (1.5), such as the state of the federate.
+  Any other null argument is a `NullPointerException` that names it. Tags delivered by callbacks are never
+  null.
 * **Conveyed regions** (9.1.7) are region handles the library makes from the ranges the Federate Protocol
   carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else.
 * **Logical times.** The encoded form and the arithmetic are those of the Rust client of MicroRTI, with one
