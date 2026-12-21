@@ -158,6 +158,31 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
    }
 
+   /**
+    * The task of the thread of a connection in the HLA_IMMEDIATE model. A thread that has ended keeps its
+    * task on recent virtual machines (Java 25 does, Java 11 does not): the task forgets the ambassador when
+    * it ends, so that whoever keeps the thread does not keep the ambassador from being released.
+    */
+   private static final class ImmediateDelivery implements Runnable {
+      private AmbassadorBase ambassador;
+      private Connection connection;
+
+      ImmediateDelivery(AmbassadorBase ambassador, Connection connection) {
+         this.ambassador = ambassador;
+         this.connection = connection;
+      }
+
+      @Override
+      public void run() {
+         try {
+            ambassador.deliverImmediately(connection);
+         } finally {
+            ambassador = null;
+            connection = null;
+         }
+      }
+   }
+
    /** Releases the native ambassador; holds nothing of the Java object. */
    private static final class Release implements Runnable {
       private final long handle;
@@ -501,7 +526,7 @@ abstract class AmbassadorBase implements AutoCloseable {
             end(previous);
          }
          if (connection.immediate) {
-            Thread thread = new Thread(() -> deliverImmediately(connection), "microrti-callbacks-" + connection.id);
+            Thread thread = new Thread(new ImmediateDelivery(this, connection), "microrti-callbacks-" + connection.id);
             thread.setDaemon(true);
             connection.thread = thread;
             thread.start();
