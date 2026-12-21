@@ -40,7 +40,9 @@ no `.cargo/config.toml` that redirects them). The CI checks it: `--locked` fails
 does not match `native/Cargo.toml`, or that was made with such a redirection. Its network tests run
 against the server and the `chat` federate of the MicroRTI release that `MICRORTI_REF` names in
 `.github/workflows/ci.yml`, with the SHA-256 of the six server archives (from the `sha256.sum` of that
-release): move them to the release of the crates when it exists.
+release): move them to the release of the crates when it exists. `MICRORTI_INTEROP_REF` names the commit
+of MicroRTI whose interoperability scenario the job `interop` runs with the jar; it follows `MICRORTI_REF`
+once that release has the client `microrti-java` in its `interop/ci.sh`.
 
 1. **Version.** In `pom.xml`, `<version>X.Y.Z</version>` without `-SNAPSHOT`; in `native/Cargo.toml`,
    `version = "X.Y.Z"`, then `cargo build` once in `native/` without `--locked` to update `Cargo.lock`. The

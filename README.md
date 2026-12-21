@@ -210,7 +210,9 @@ built next to this one, and skipped otherwise.
 The continuous integration (`.github/workflows/ci.yml`) runs the generator check, `cargo fmt`, clippy and
 the minimum Rust version, then `./mvnw verify` on Linux, macOS and Windows, each on x86-64 and ARM64, with
 Java 11 and Java 25. Its network tests use the `microrti` server of the MicroRTI release it names; after
-the tests, the first federation runs from the jar alone (`.github/try-jar.sh`).
+the tests, the first federation runs from the jar alone (`.github/try-jar.sh`). On Linux, the jar it builds
+also runs the interoperability scenario of MicroRTI, a federate written against the standard Java API
+that is kept in the MicroRTI repository (`.github/interop.sh`).
 
 The release workflow (`.github/workflows/release.yml`) builds the library of each of the eight platforms
 on that platform (Linux in the images of the Python wheels: glibc 2.28 and newer, musl 1.2), puts them all

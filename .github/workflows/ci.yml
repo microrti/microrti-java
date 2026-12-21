@@ -18,6 +18,11 @@ env:
   # The release of MicroRTI whose `microrti` server and `chat` federate the network tests run against.
   # The archives of the server and their SHA-256 in the matrix below are the ones of that release.
   MICRORTI_REF: v0.7.1
+  # The commit of MicroRTI whose interoperability scenario the job `interop` runs (.github/interop.sh):
+  # a tag or a full commit id. v0.7.1 predates the client microrti-java of its interop/ci.sh, so only the
+  # tcp runs are made; move it to the first commit of MicroRTI that has that client, then with
+  # MICRORTI_REF to the next release.
+  MICRORTI_INTEROP_REF: v0.7.1
 
 jobs:
   checks:
@@ -219,3 +224,84 @@ jobs:
             target/surefire-reports
             hs_err_pid*.log
           if-no-files-found: ignore
+
+  # The interoperability scenario of MicroRTI (a federate written against the standard Java API) with the
+  # jar built here, against the server of the release MICRORTI_REF.
+  interop:
+    name: interoperability scenario
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the stable toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            native/target
+          key: interop-${{ runner.os }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: |
+            interop-${{ runner.os }}-
+            tests-linux-x86_64-
+      - name: Fetch the MicroRTI server of the release
+        env:
+          ARCHIVE: microrti-x86_64-unknown-linux-gnu.tar.gz
+          SHA256: 50aabeb341513eb260e112a65bb37024130ab7babf3fef8038a8828c259ed9b7
+        run: |
+          mkdir -p .rti && cd .rti
+          curl --proto '=https' --tlsv1.2 --silent --show-error --fail --location --remote-name \
+            "https://github.com/microrti/microrti/releases/download/$MICRORTI_REF/$ARCHIVE"
+          echo "$SHA256  $ARCHIVE" | sha256sum --check -
+          tar -xzf "$ARCHIVE" --strip-components 1 "${ARCHIVE%.tar.gz}/microrti"
+          ./microrti --version
+      - name: Fetch the interoperability scenario
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microrti/microrti
+          ref: ${{ env.MICRORTI_INTEROP_REF }}
+          path: .rti/src
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "11"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-interop-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-interop-
+            maven-linux-x86_64-
+      - name: Fetch Maven
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --batch-mode --version; then exit 0; fi
+            sleep 20
+          done
+          exit 1
+      - name: Build the jar
+        run: ./mvnw --batch-mode --no-transfer-progress package -DskipTests
+      - name: Run the scenario
+        run: |
+          echo "MICRORTI_INTEROP_LOGS=$RUNNER_TEMP/interop-logs" >> "$GITHUB_ENV"
+          export MICRORTI_INTEROP_LOGS="$RUNNER_TEMP/interop-logs"
+          .github/interop.sh "$(ls target/microrti-*.jar | grep -v -E -- '-(sources|javadoc)\.jar$')" \
+            .rti/src .rti/microrti
+      - name: Keep the logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: interop-logs
+          path: ${{ runner.temp }}/interop-logs
+          if-no-files-found: ignore
+          retention-days: 14
