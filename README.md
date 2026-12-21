@@ -7,6 +7,9 @@ the Java Native Interface. A federate written against the standard API only chan
 * **every service** of `RTIambassador` (clauses 4 to 10) and every callback of `FederateAmbassador`,
   generated from the Federate Protocol definition files of the standard, each service with exactly the
   exceptions of its signature;
+* **the logical times** `HLAinteger64Time` and `HLAfloat64Time`, found by `LogicalTimeFactoryFactory`, and
+  **the encoding helpers** of `hla.rti1516_2025.encoding`, given by `RtiFactory.getEncoderFactory()`: both
+  are compared octet for octet with the Rust crates of MicroRTI;
 * **any HLA 4 RTI** that speaks the Federate Protocol (12.13), over TCP, TLS, WebSocket or secure
   WebSocket;
 * **an RTI inside the process** (`org.microrti.EmbeddedRti`, or the RTI address `embedded:`) for tests,
@@ -61,8 +64,9 @@ while (!heard.greeted) {
 }
 ```
 
-[`examples/chat/Chat.java`](examples/chat/Chat.java) is a chat room on a federation execution; it shares its
-room with the `chat` federates of MicroRTI in other languages:
+[`examples/chat/Chat.java`](examples/chat/Chat.java) is a chat room on a federation execution; it encodes its
+values with the encoding helpers and shares its room with the `chat` federates of MicroRTI in other
+languages:
 
 ```sh
 microrti --listen tcp://127.0.0.1:15164                        # an RTI, in another terminal
@@ -113,6 +117,17 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   are never null.
 * **Conveyed regions** (9.1.7) are region handles the library makes from the ranges the Federate Protocol
   carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else.
+* **Logical times.** The encoded form and the arithmetic are those of the Rust client of MicroRTI, with one
+  difference: an interval plus or minus an interval that is not zero is never the same interval, as the
+  comment of `LogicalTimeInterval` in the standard API asks, where the Rust client returns the rounded sum.
+  `distance`, `makeTime(double)` and `makeInterval(double)` declare no exception in the standard API: a
+  distance that does not fit and a NaN fail with an unchecked exception whose cause is the standard one.
+* **Encoding helpers.** A handle element and a logical time element are, as in the MIM (clause 11), an array
+  of octets that holds the encoded form of the value; an element without a value is the empty array. The
+  value is decoded by the factory of the `RTIambassador` the element was made with, which must have joined
+  a federation execution. `decode(byte[])` ignores the octets after the value. In a variant record,
+  `setVariant` with a null value registers a discriminant without an alternative; there is no counterpart
+  of `HLAother`, for which the interface has no method.
 * **Extensions.** Every ambassador is an `org.microrti.MicroRtiAmbassador`: `close()` ends the connection
   without Disconnect, whatever the state of the federate, and `isConnected()` tells whether there is one.
   An ambassador that is no longer reachable is closed, except while it is connected in the model
@@ -124,6 +139,9 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   logical time implementation raises `CouldNotCreateLogicalTimeFactory`.
 * A thread waiting in Evoke Callback is not woken by `Thread.interrupt()`; give the wait a bound.
 * A service waits for the answer of the RTI without a time limit of its own.
+* A variable array whose elements take no octets is decoded only when its element count does not exceed the
+  octets that follow it; an array made without a factory and without an element has the octet boundary of
+  its count, 4, whatever its element type.
 * Authorization is the RTI's: the library presents `Credentials` and has no `Authorizer` of its own.
 
 ## Building
