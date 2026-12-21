@@ -29,6 +29,11 @@ import java.util.Locale;
  *
  * <p>A Linux whose C library is musl (Alpine Linux for example) has libraries of its own, under
  * {@code linux-musl-<arch>}: the loader tells it by the dynamic loader of musl mapped into the virtual machine.
+ * The library of musl needs {@code libgcc_s.so.1} (on Alpine Linux, the package {@code libgcc}).
+ *
+ * <p>A failure is remembered: every later attempt throws an {@link UnsatisfiedLinkError} with the same
+ * explanation, so that it is never hidden behind a class that could not be initialized. Callers load the
+ * library through {@link #load()} before they first touch {@code Native}.
  */
 public final class NativeLoader {
    /** System property naming the library file to load instead of the one in the jar. */
@@ -50,21 +55,45 @@ public final class NativeLoader {
 
    private static boolean loaded;
 
+   /** Why the library could not be loaded, once it could not. */
+   private static UnsatisfiedLinkError failure;
+
    private NativeLoader() {
    }
 
-   /** Loads the library once; the calls that follow do nothing. */
+   /**
+    * Loads the library once; the calls that follow do nothing, or throw again what the first one threw.
+    *
+    * @throws UnsatisfiedLinkError the library cannot be found or loaded; its message says why and what to do
+    */
    static synchronized void load() {
       if (loaded) {
          return;
       }
-      String path = System.getProperty(PATH_PROPERTY);
-      if (path != null && !path.isEmpty()) {
-         System.load(Paths.get(path).toAbsolutePath().toString());
-      } else {
-         loadFromResource();
+      if (failure == null) {
+         try {
+            String path = System.getProperty(PATH_PROPERTY);
+            if (path != null && !path.isEmpty()) {
+               System.load(Paths.get(path).toAbsolutePath().toString());
+            } else {
+               loadFromResource();
+            }
+            loaded = true;
+            return;
+         } catch (UnsatisfiedLinkError e) {
+            failure = e;
+         } catch (RuntimeException e) {
+            // A path the file system cannot name, a security manager that refuses: the library is not there.
+            failure = linkError("cannot load the native library of MicroRTI for Java: " + e, e);
+         }
       }
-      loaded = true;
+      throw linkError(failure.getMessage(), failure);
+   }
+
+   private static UnsatisfiedLinkError linkError(String message, Throwable cause) {
+      UnsatisfiedLinkError error = new UnsatisfiedLinkError(message);
+      error.initCause(cause);
+      return error;
    }
 
    /** The directory of the library of this platform in the jar: {@code macos-aarch64} for example. */
@@ -193,12 +222,29 @@ public final class NativeLoader {
       return file.substring(file.lastIndexOf('.'));
    }
 
+   /**
+    * Loads a copy of the library. A refusal tells where the copy is and how to put it elsewhere, and, on musl,
+    * what the library needs of the system.
+    */
+   static void loadCopy(Path copy) {
+      try {
+         System.load(copy.toAbsolutePath().toString());
+      } catch (UnsatisfiedLinkError e) {
+         throw linkError(e.getMessage() + ". The native library of MicroRTI for Java was copied out of its jar to "
+            + copy.toAbsolutePath().getParent() + "; if that directory does not allow executable code, name"
+            + " another with -D" + DIRECTORY_PROPERTY + "=<directory>."
+            + (platform().startsWith("linux-musl-")
+               ? " On musl the library needs libgcc_s.so.1: on Alpine Linux, install the package libgcc." : ""),
+            e);
+      }
+   }
+
    /** A copy under a name nobody can guess, removed once loaded: the loaded library does not need its file. */
    private static void loadAndRemove(Path directory, String file, byte[] library) throws IOException {
       Path copy = Files.createTempFile(directory, "microrti-java-", suffix(file));
       try {
          Files.write(copy, library);
-         System.load(copy.toAbsolutePath().toString());
+         loadCopy(copy);
       } finally {
          try {
             Files.deleteIfExists(copy);
@@ -221,15 +267,19 @@ public final class NativeLoader {
             Files.move(fresh, kept, StandardCopyOption.REPLACE_EXISTING);
          } catch (IOException e) {
             // The name is taken by a file that cannot be replaced: load the fresh copy under its own name.
-            if (!holds(fresh, library)) {
-               Files.write(fresh, library);
-            }
-            fresh.toFile().deleteOnExit();
-            System.load(fresh.toAbsolutePath().toString());
+            loadOwnCopy(fresh, library);
             return;
          }
       }
-      System.load(kept.toAbsolutePath().toString());
+      loadCopy(kept);
+   }
+
+   private static void loadOwnCopy(Path copy, byte[] library) throws IOException {
+      if (!holds(copy, library)) {
+         Files.write(copy, library);
+      }
+      copy.toFile().deleteOnExit();
+      loadCopy(copy);
    }
 
    private static boolean holds(Path file, byte[] content) {
