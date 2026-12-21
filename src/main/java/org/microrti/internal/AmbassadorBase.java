@@ -159,9 +159,10 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    /**
     * How many Join Federation Execution invocations have not yet set {@link #timeFactory}. The native library
-    * delivers the callbacks it receives during a Join once that Join has its outcome there, decoded with the
-    * logical time implementation of that Join; a logical time of such a callback waits here until this side
-    * knows that implementation as well.
+    * delivers the callbacks it receives during a Join once that Join has its outcome there, as the messages
+    * the RTI sent; their logical times are decoded here, with the implementation of that Join, which the
+    * native library does not tell with the callback. A logical time of such a callback waits here until this
+    * side knows that implementation as well.
     */
    private int joining;
 
