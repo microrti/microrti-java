@@ -44,13 +44,13 @@ final class Float64Interval implements HLAfloat64Interval {
     */
    @Override
    public HLAfloat64Interval add(HLAfloat64Interval addend) throws IllegalTimeArithmetic {
-      return new Float64Interval(TimeMath.add(value, addend.getValue()));
+      return new Float64Interval(TimeMath.addIntervals(value, addend.getValue()));
    }
 
    /** {@code this - subtrahend}, with the rule of {@link #add(HLAfloat64Interval)}. */
    @Override
    public HLAfloat64Interval subtract(HLAfloat64Interval subtrahend) throws IllegalTimeArithmetic {
-      return new Float64Interval(TimeMath.subtract(value, subtrahend.getValue()));
+      return new Float64Interval(TimeMath.subtractIntervals(value, subtrahend.getValue()));
    }
 
    @Override

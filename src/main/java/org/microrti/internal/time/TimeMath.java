@@ -35,29 +35,46 @@ final class TimeMath {
    }
 
    /**
-    * {@code a + b}. When rounding gives {@code a} back although {@code b} is not zero, the result is the
-    * neighbour of {@code a} on the side of {@code b}: a non-zero operand always changes the value
-    * (12.4.2). A result that is not finite is refused.
+    * A time plus an interval. When rounding gives the time back although the interval is not zero, the
+    * result is the neighbour of the time on the side of the interval: an interval that is not zero always
+    * changes the time (12.4.2). A result that is not finite is refused.
     */
-   static double add(double a, double b) throws IllegalTimeArithmetic {
-      double sum = a + b;
-      if (sum == a && b > 0.0) {
-         sum = Math.nextUp(a);
-      } else if (sum == a && b < 0.0) {
-         sum = Math.nextDown(a);
-      }
-      return finite(sum, a + " + " + b);
+   static double add(double time, double interval) throws IllegalTimeArithmetic {
+      return finite(moved(time, time + interval, interval), time + " + " + interval);
    }
 
-   /** {@code a - b}, with the rule of {@link #add(double, double)}. */
-   static double subtract(double a, double b) throws IllegalTimeArithmetic {
-      double difference = a - b;
-      if (difference == a && b > 0.0) {
-         difference = Math.nextDown(a);
-      } else if (difference == a && b < 0.0) {
-         difference = Math.nextUp(a);
+   /** A time minus an interval, with the rule of {@link #add(double, double)}. */
+   static double subtract(double time, double interval) throws IllegalTimeArithmetic {
+      return finite(moved(time, time - interval, -interval), time + " - " + interval);
+   }
+
+   /**
+    * An interval plus an interval: the rounded sum, refused when it is not finite, then the rule of
+    * {@link #add(double, double)}, which the standard interface asks of intervals too.
+    */
+   static double addIntervals(double a, double b) throws IllegalTimeArithmetic {
+      String operation = a + " + " + b;
+      return finite(moved(a, finite(a + b, operation), b), operation);
+   }
+
+   /** An interval minus an interval, with the rule of {@link #addIntervals(double, double)}. */
+   static double subtractIntervals(double a, double b) throws IllegalTimeArithmetic {
+      String operation = a + " - " + b;
+      return finite(moved(a, finite(a - b, operation), -b), operation);
+   }
+
+   /**
+    * {@code result}, unless it is {@code operand} again: then the neighbour of {@code operand} on the side
+    * of {@code direction}, when that is not zero.
+    */
+   private static double moved(double operand, double result, double direction) {
+      if (result == operand && direction > 0.0) {
+         return Math.nextUp(operand);
       }
-      return finite(difference, a + " - " + b);
+      if (result == operand && direction < 0.0) {
+         return Math.nextDown(operand);
+      }
+      return result;
    }
 
    /** The distance between two values, refused when it is not finite. */

@@ -467,6 +467,11 @@ class Float64TimeTest {
       assertThrows(IllegalTimeArithmetic.class, () -> interval(1.0).add(interval(INFINITY)));
       assertThrows(IllegalTimeArithmetic.class, () -> interval(INFINITY).add(interval(1.0)));
       assertThrows(IllegalTimeArithmetic.class, () -> interval(INFINITY).subtract(interval(INFINITY)));
+      // An infinite interval has no neighbour to move to: the sum is refused first.
+      assertThrows(IllegalTimeArithmetic.class, () -> interval(INFINITY).add(interval(-1.0)));
+      assertThrows(IllegalTimeArithmetic.class, () -> interval(INFINITY).subtract(interval(1.0)));
+      assertThrows(IllegalTimeArithmetic.class, () -> interval(-INFINITY).add(interval(1.0)));
+      assertThrows(IllegalTimeArithmetic.class, () -> interval(-INFINITY).subtract(interval(-1.0)));
    }
 
    @Test
