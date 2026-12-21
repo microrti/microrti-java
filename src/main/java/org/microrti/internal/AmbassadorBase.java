@@ -152,6 +152,20 @@ abstract class AmbassadorBase implements AutoCloseable {
     */
    private volatile LogicalTimeFactory<?, ?> timeFactory;
 
+   /** Guards {@link #joining}. */
+   private final Object joinMonitor = new Object();
+
+   /**
+    * How many Join Federation Execution invocations have not yet set {@link #timeFactory}. The native library
+    * delivers the callbacks it receives during a Join once that Join has its outcome there, decoded with the
+    * logical time implementation of that Join; a logical time of such a callback waits here until this side
+    * knows that implementation as well.
+    */
+   private int joining;
+
+   /** The longest a logical time of a callback waits for a Join in progress, as the native library waits. */
+   private static final long JOIN_WAIT_MILLIS = 5000;
+
    private final Handles.AttributeFactory attributeHandles = new Handles.AttributeFactory(this);
    private final Handles.DimensionFactory dimensionHandles = new Handles.DimensionFactory(this);
    private final Handles.FederateFactory federateHandles = new Handles.FederateFactory(this);
@@ -419,7 +433,7 @@ abstract class AmbassadorBase implements AutoCloseable {
     * What is sent for a time or an interval the library cannot send: no bytes, which are no logical time of
     * any representation. The RTI refuses it with {@link InvalidLogicalTime} or {@link InvalidLookahead}, or
     * with an exception listed after these in the signature of the service when one applies, such as the
-    * state of the federate (1.5 of IEEE Std 1516.1-2025: the exception listed last has precedence). Only
+    * state of the federate (1.6 of IEEE Std 1516.1-2025: the exception listed last has precedence). Only
     * the RTI knows that state, so the library does not refuse such a time itself.
     */
    private static final byte[] NOT_A_TIME = new byte[0];
@@ -472,8 +486,28 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
    }
 
+   /** Waits, bounded, until no Join in progress has still to set the logical time implementation. */
+   private void awaitJoin() {
+      synchronized (joinMonitor) {
+         long deadline = System.nanoTime() + JOIN_WAIT_MILLIS * 1_000_000;
+         while (joining > 0) {
+            long left = (deadline - System.nanoTime()) / 1_000_000;
+            if (left <= 0) {
+               return;
+            }
+            try {
+               joinMonitor.wait(left);
+            } catch (InterruptedException e) {
+               Thread.currentThread().interrupt();
+               return;
+            }
+         }
+      }
+   }
+
    /** The logical time with this encoded form, in the time implementation of the federation execution. */
    final LogicalTime<?, ?> time(byte[] encoded) throws WireException {
+      awaitJoin();
       LogicalTimeFactory<?, ?> factory = timeFactory;
       if (factory == null) {
          throw new WireException("a logical time without a joined federation execution");
@@ -487,6 +521,7 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    /** The interval with this encoded form, in the time implementation of the federation execution. */
    final LogicalTimeInterval<?> interval(byte[] encoded) throws WireException {
+      awaitJoin();
       LogicalTimeFactory<?, ?> factory = timeFactory;
       if (factory == null) {
          throw new WireException("a logical time interval without a joined federation execution");
@@ -548,6 +583,10 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
       Objects.requireNonNull(federateAmbassador, "federateAmbassador");
       if (callbackModel == null) {
+         // 4.2.5: Already Connected is listed after Unsupported Callback Model, and has precedence (1.6).
+         if (isConnected()) {
+            throw new AlreadyConnected("this RTI ambassador is already connected");
+         }
          throw new UnsupportedCallbackModel("the callback model is null");
       }
       byte[] configurationBytes = null;
@@ -684,7 +723,14 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
          return;
       }
-      lifecycle.lock();
+      if (!lifecycle.tryLock()) {
+         // A Connect or a Disconnect of another thread is in progress. The native library may hold a Connect
+         // until an Evoke Callback of yet another thread returns, which may be never: ending the connection
+         // there first ends that evoke. The close is then done in full once the lock is free, so that a
+         // connection the Connect still makes is closed too.
+         closeNative();
+         lifecycle.lock();
+      }
       try {
          Connection connection = current.get();
          pause(connection, true);
@@ -810,48 +856,62 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
          moduleBytes = w.toByteArray();
       }
-      byte[] result;
-      try {
-         result = Native.join(handle, federateName, federateType, federationName, moduleBytes);
-      } catch (NativeException e) {
-         RTIexception exception = Exceptions.create(e.name(), e.details());
-         raise(exception, CouldNotCreateLogicalTimeFactory.class);
-         raise(exception, FederateNameAlreadyInUse.class);
-         raise(exception, FederationExecutionDoesNotExist.class);
-         raise(exception, InconsistentFOM.class);
-         raise(exception, InvalidFOM.class);
-         raise(exception, ErrorReadingFOM.class);
-         raise(exception, CouldNotOpenFOM.class);
-         raise(exception, SaveInProgress.class);
-         raise(exception, RestoreInProgress.class);
-         raise(exception, FederateAlreadyExecutionMember.class);
-         raise(exception, Unauthorized.class);
-         raise(exception, NotConnected.class);
-         raise(exception, CallNotAllowedFromWithinCallback.class);
-         throw unexpected(e);
-      } finally {
-         Reference.reachabilityFence(this);
-      }
       byte[] federate = null;
       String timeName = "";
-      try {
-         ProtoReader r = new ProtoReader(result);
-         for (int field; (field = r.next()) != 0; ) {
-            if (field == 1) {
-               federate = Codec.data(r.message());
-            } else if (field == 2) {
-               timeName = r.string();
-            } else {
-               r.skip();
-            }
-         }
-         if (federate == null) {
-            throw new WireException("a join result without a federate handle");
-         }
-      } catch (WireException e) {
-         throw malformed(e);
+      LogicalTimeFactory<?, ?> factory;
+      synchronized (joinMonitor) {
+         joining++;
       }
-      LogicalTimeFactory<?, ?> factory = timeFactoryNamed(timeName);
+      try {
+         byte[] result;
+         try {
+            result = Native.join(handle, federateName, federateType, federationName, moduleBytes);
+         } catch (NativeException e) {
+            RTIexception exception = Exceptions.create(e.name(), e.details());
+            raise(exception, CouldNotCreateLogicalTimeFactory.class);
+            raise(exception, FederateNameAlreadyInUse.class);
+            raise(exception, FederationExecutionDoesNotExist.class);
+            raise(exception, InconsistentFOM.class);
+            raise(exception, InvalidFOM.class);
+            raise(exception, ErrorReadingFOM.class);
+            raise(exception, CouldNotOpenFOM.class);
+            raise(exception, SaveInProgress.class);
+            raise(exception, RestoreInProgress.class);
+            raise(exception, FederateAlreadyExecutionMember.class);
+            raise(exception, Unauthorized.class);
+            raise(exception, NotConnected.class);
+            raise(exception, CallNotAllowedFromWithinCallback.class);
+            throw unexpected(e);
+         } finally {
+            Reference.reachabilityFence(this);
+         }
+         try {
+            ProtoReader r = new ProtoReader(result);
+            for (int field; (field = r.next()) != 0; ) {
+               if (field == 1) {
+                  federate = Codec.data(r.message());
+               } else if (field == 2) {
+                  timeName = r.string();
+               } else {
+                  r.skip();
+               }
+            }
+            if (federate == null) {
+               throw new WireException("a join result without a federate handle");
+            }
+         } catch (WireException e) {
+            throw malformed(e);
+         }
+         factory = timeFactoryNamed(timeName);
+         if (factory != null) {
+            timeFactory = factory;
+         }
+      } finally {
+         synchronized (joinMonitor) {
+            joining--;
+            joinMonitor.notifyAll();
+         }
+      }
       if (factory == null) {
          // The RTI considers the federate joined, but this ambassador cannot serve it: undo the join. The
          // native library refuses such a join already; this is in case it accepts more one day.
@@ -865,7 +925,6 @@ abstract class AmbassadorBase implements AutoCloseable {
          throw new CouldNotCreateLogicalTimeFactory("the federation execution uses the logical time implementation "
             + timeName + ", which this library does not have");
       }
-      timeFactory = factory;
       return new Handles.Federate(federate);
    }
 
@@ -877,6 +936,11 @@ abstract class AmbassadorBase implements AutoCloseable {
             "Resign Federation Execution cannot be invoked from within a callback");
       }
       if (resignAction == null) {
+         // 4.12.5: Invalid Resign Action is listed first; the state of the federate (Federate Not Execution
+         // Member, Not Connected) has precedence (1.6). Whether the federate owns attributes or has an
+         // acquisition pending (b, c) depends on the action, which is missing: the standard does not say,
+         // and the action is what is invalid.
+         requireJoined();
          throw new InvalidResignAction("the resign action is null");
       }
       try {
