@@ -15,14 +15,15 @@ import org.microrti.internal.NativeLoader;
 import org.microrti.testing.Child;
 
 /**
- * The example {@code examples/chat/Chat.java}, run as a user runs it: alone on the embedded RTI, and in one
- * room with the {@code chat} federate of MicroRTI written in Rust, through the {@code microrti} server.
+ * The examples, run as a user runs them, from their source files: the first federation of the README, the
+ * chat alone on the embedded RTI, and the chat in one room with the {@code chat} federate of MicroRTI written
+ * in Rust, through the {@code microrti} server.
  *
  * <p>The server and the Rust federate are the files named by the environment variables {@code MICRORTI_BIN}
  * and {@code MICRORTI_CHAT_BIN}, or the ones built in a checkout of the MicroRTI repository next to this
  * one; without them the second test is skipped.
  */
-class ChatExampleTest {
+class ExamplesTest {
    private static final Path PROJECT = Paths.get(System.getProperty("microrti.project.directory", "."));
 
    private final List<Child> children = new ArrayList<>();
@@ -60,6 +61,15 @@ class ChatExampleTest {
          }
       }
       return null;
+   }
+
+   @Test
+   void theFirstFederationOfTheReadmeRuns() throws Exception {
+      String classPath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+      Child hello = start(Paths.get(System.getProperty("java.home"), "bin", "java").toString(), "-cp", classPath,
+         Paths.get("examples", "hello", "Hello.java").toString());
+      hello.expectLine("the greeting", line -> line.equals("received: hello, federation"));
+      assertEquals(0, hello.finish());
    }
 
    @Test

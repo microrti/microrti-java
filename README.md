@@ -1,0 +1,153 @@
+# MicroRTI for Java
+
+A federate client for HLA 4 in Java: the standard Java API of IEEE Std 1516.1-2025, package
+`hla.rti1516_2025`, on top of the Rust client of [MicroRTI](https://github.com/microrti/microrti) through
+the Java Native Interface. A federate written against the standard API only changes its library.
+
+* **every service** of `RTIambassador` (clauses 4 to 10) and every callback of `FederateAmbassador`,
+  generated from the Federate Protocol definition files of the standard, each service with exactly the
+  exceptions of its signature;
+* **any HLA 4 RTI** that speaks the Federate Protocol (12.13), over TCP, TLS, WebSocket or secure
+  WebSocket;
+* **an RTI inside the process** (`org.microrti.EmbeddedRti`, or the RTI address `embedded:`) for tests,
+  demonstrations and simulation campaigns: federates talk to each other without any server;
+* both **callback models**, `HLA_EVOKED` and `HLA_IMMEDIATE`;
+* **no Java dependency**: the jar holds the API of the standard, this library and its native library.
+
+The library is found by `RtiFactoryFactory` under the name `MicroRTI`. It needs Java 11 or newer.
+
+## Status
+
+Version 0.1.0-SNAPSHOT, not published yet. A build puts the native library of the machine that builds into
+the jar; a jar for several platforms is assembled from libraries built on each of them (see
+[Building](#building)).
+
+## A first federation
+
+Two federates share a federation execution on the RTI inside the process; one sends an interaction, the
+other receives it. The program is [`examples/hello/Hello.java`](examples/hello/Hello.java) and runs as it
+is:
+
+```sh
+./mvnw -q package -DskipTests
+java -cp target/microrti-0.1.0-SNAPSHOT.jar examples/hello/Hello.java
+```
+
+Its heart, with the standard API alone:
+
+```java
+RtiFactory factory = RtiFactoryFactory.getRtiFactory("MicroRTI");
+RtiConfiguration embedded = RtiConfiguration.createConfiguration().withRtiAddress("embedded:");
+RTIambassador speaker = factory.getRtiAmbassador();
+RTIambassador listener = factory.getRtiAmbassador();
+speaker.connect(new NullFederateAmbassador(), CallbackModel.HLA_EVOKED, embedded);
+listener.connect(heard, CallbackModel.HLA_EVOKED, embedded);
+
+speaker.createFederationExecution("Hello", fom.toString());
+speaker.joinFederationExecution("speaker", "example", "Hello");
+listener.joinFederationExecution("listener", "example", "Hello");
+
+InteractionClassHandle greeting = speaker.getInteractionClassHandle("Greeting");
+ParameterHandle text = speaker.getParameterHandle(greeting, "Text");
+speaker.publishInteractionClass(greeting);
+listener.subscribeInteractionClass(greeting);
+
+ParameterHandleValueMap values = speaker.getParameterHandleValueMapFactory().create(1);
+values.put(text, "hello, federation".getBytes(StandardCharsets.UTF_8));
+speaker.sendInteraction(greeting, values, new byte[0]);
+
+while (!heard.greeted) {
+   listener.evokeCallback(1.0);   // HLA_EVOKED: the callbacks are delivered here, on this thread
+}
+```
+
+[`examples/chat/Chat.java`](examples/chat/Chat.java) is a chat room on a federation execution; it shares its
+room with the `chat` federates of MicroRTI in other languages:
+
+```sh
+microrti --listen tcp://127.0.0.1:15164                        # an RTI, in another terminal
+java -cp target/microrti-0.1.0-SNAPSHOT.jar examples/chat/Chat.java --name alice --rti tcp://127.0.0.1:15164
+```
+
+## Reaching an RTI
+
+The RTI address of the `RtiConfiguration` given to Connect selects the RTI:
+
+| RTI address | RTI |
+| --- | --- |
+| `tcp://host:port`, `host:port`, `host` | an HLA 4 RTI over the Federate Protocol on TCP |
+| `tls://host:port` | the same over TLS 1.3 |
+| `ws://host:port/path`, `wss://host:port/path` | the same over WebSocket and secure WebSocket |
+| `embedded:` | the RTI inside this process, created the first time it is named |
+| a scheme given to `EmbeddedRti.register` | that embedded RTI |
+
+The additional settings of the configuration take the settings of the Federate Protocol (`FED_TIMEOUT_CONNECT`
+and the others) and of TLS (`TLS_TRUST_ANCHORS`...); the `ConfigurationResult` tells what was done with them.
+Connect without a configuration reaches the default address, `tcp://localhost:15164`.
+
+`EmbeddedRti` gives more control over an RTI inside the process: a password, the period of its wall-clock
+work, an address scheme of its own, and which FOM modules named by URL it reads.
+
+```java
+try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
+   RTIambassador ambassador = rti.ambassador();
+   ambassador.connect(federateAmbassador, CallbackModel.HLA_IMMEDIATE, new HLAplainTextPassword("open sesame"));
+}
+```
+
+## What the standard leaves to the library
+
+* **FOM module designators.** The strings given to Create and Join Federation Execution are file paths or
+  URIs (12.11.5.1). A path, a `file:` URI and a `jar:` URL (a resource of the class path) name a file of
+  the federate: the library reads it and sends its content, which every RTI accepts; a ZIP archive is sent
+  as a compressed module. Any other URL (`http:`, `https:`) is sent as it is and read by the RTI, on its
+  own host, if it reads URLs of that scheme. The standard does not say whose file a `file:` URI names when
+  the federate and the RTI are on different machines; here it is the federate's.
+* **Callback threads.** With `HLA_EVOKED`, callbacks run on the thread that invokes Evoke Callback or Evoke
+  Multiple Callbacks. With `HLA_IMMEDIATE`, they run on a daemon thread of the ambassador, one per
+  connection. Callbacks of one federate never run concurrently, and a callback may invoke any service but
+  the six of 12.8. An exception thrown by a callback is reported to the RTI as `FederateInternalError`
+  and logged (`System.Logger` `org.microrti`); it does not stop the delivery.
+* **Conveyed regions** (9.1.7) are region handles the library makes from the ranges the Federate Protocol
+  carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else.
+* **Extensions.** Every ambassador is an `org.microrti.MicroRtiAmbassador`: `close()` ends the connection
+  without Disconnect, whatever the state of the federate, and `isConnected()` tells whether there is one.
+  An ambassador that is no longer reachable is closed, except while it is connected in the model
+  `HLA_IMMEDIATE`: keep a reference to an ambassador for as long as its federate must stay joined.
+
+## Limits
+
+* Logical times are `HLAinteger64Time` and `HLAfloat64Time`; joining a federation execution with another
+  logical time implementation raises `CouldNotCreateLogicalTimeFactory`.
+* A thread waiting in Evoke Callback is not woken by `Thread.interrupt()`; give the wait a bound.
+* A service waits for the answer of the RTI without a time limit of its own.
+* Authorization is the RTI's: the library presents `Credentials` and has no `Authorizer` of its own.
+
+## Building
+
+A build needs a JDK 11 or newer and [Rust](https://rustup.rs/) 1.88 or newer; Maven comes with the wrapper.
+
+```sh
+./mvnw verify
+```
+
+compiles the native library (`native/`, with `cargo build --release --locked`), puts it into the classes
+as `org/microrti/native/<os>-<arch>/`, and runs the tests. The network tests and the test of the chat
+example with the Rust federate need the `microrti` and `chat` binaries of MicroRTI: they are taken from the
+environment variables `MICRORTI_BIN` and `MICRORTI_CHAT_BIN`, or from a checkout of the MicroRTI repository
+built next to this one, and skipped otherwise.
+
+* `-Dmicrorti.native.prebuilt=<directory>` does not run cargo and takes the libraries of the directory
+  instead, one subdirectory `<os>-<arch>` per platform (`linux-x86_64`, `linux-aarch64`, `macos-x86_64`,
+  `macos-aarch64`, `windows-x86_64`, `windows-aarch64`): this is how a jar for several platforms is made.
+* At run time, `-Dorg.microrti.native.path=<file>` loads that library file instead of the one in the jar,
+  and `-Dorg.microrti.native.directory=<directory>` chooses where the library of the jar is copied to
+  before it is loaded (by default the directory of temporary files).
+
+Most of the code under `org/microrti/internal` is generated by `tools/gen_java.py` from `proto/` and the
+Java API; see [`AGENTS.md`](AGENTS.md).
+
+## Licence
+
+Apache-2.0, see [`LICENSE`](LICENSE). The Java API in `src/main/java/hla/` and the files of `proto/` are
+IEEE material, reprinted with permission from IEEE 1516.1(TM)-2025 (see [`NOTICE`](NOTICE)).

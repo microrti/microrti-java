@@ -28,3 +28,5 @@ unsafe_code = "deny"
 
 [profile.release]
 debug = false
+# The library travels inside a jar: without the symbols nobody looks up. The exported functions stay.
+strip = true
