@@ -196,7 +196,11 @@ public final class NativeLoader {
       }
       try {
          byte[] library;
-         try (InputStream in = url.openStream()) {
+         java.net.URLConnection connection = url.openConnection();
+         // Without the cache of jar files: the jar is closed with the stream, and with its class loader (a
+         // jar left open cannot be removed or replaced on Windows).
+         connection.setUseCaches(false);
+         try (InputStream in = connection.getInputStream()) {
             library = in.readAllBytes();
          }
          String configured = System.getProperty(DIRECTORY_PROPERTY);
