@@ -30,6 +30,7 @@ public final class MicroRtiFactory implements RtiFactory {
    @Override
    public MicroRtiAmbassador getRtiAmbassador() throws RTIinternalError {
       try {
+         NativeLoader.load();
          return new RtiAmbassadorImpl(Native.ambassadorNew());
       } catch (NativeException | LinkageError e) {
          throw new RTIinternalError("cannot create an RTI ambassador: " + e.getMessage(), e);
@@ -61,10 +62,12 @@ public final class MicroRtiFactory implements RtiFactory {
    @Override
    public String rtiVersion() {
       try {
-         return Native.version();
+         // Loaded here and not by Native, so that a failure is not hidden behind a class not initialized.
+         NativeLoader.load();
       } catch (LinkageError e) {
-         // No native library for this platform: the factory still answers, Connect will tell why.
+         // No native library for this platform: the factory still answers, getRtiAmbassador tells why.
          return "unknown";
       }
+      return Native.version();
    }
 }

@@ -1,0 +1,10 @@
+# Every text file is checked out with the line ends it has in the repository, on every system: the
+# generated files are compared byte for byte with what the generator writes.
+* text=auto eol=lf
+
+# IEEE material, kept exactly as it was received.
+/src/main/java/hla/** -text
+/proto/** -text
+
+# A Windows command file.
+/mvnw.cmd -text

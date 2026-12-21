@@ -26,6 +26,14 @@ import java.util.Locale;
  *
  * <p>On Windows a loaded library cannot be removed, so the copy has a name made from its content and is
  * used again by the next run; elsewhere the copy is removed as soon as it is loaded.
+ *
+ * <p>A Linux whose C library is musl (Alpine Linux for example) has libraries of its own, under
+ * {@code linux-musl-<arch>}: the loader tells it by the dynamic loader of musl mapped into the virtual machine.
+ * The library of musl needs {@code libgcc_s.so.1} (on Alpine Linux, the package {@code libgcc}).
+ *
+ * <p>A failure is remembered: every later attempt throws an {@link UnsatisfiedLinkError} with the same
+ * explanation, so that it is never hidden behind a class that could not be initialized. Callers load the
+ * library through {@link #load()} before they first touch {@code Native}.
  */
 public final class NativeLoader {
    /** System property naming the library file to load instead of the one in the jar. */
@@ -39,36 +47,67 @@ public final class NativeLoader {
 
    /** The platforms a jar of MicroRTI for Java can hold a library for. */
    private static final String[] PLATFORMS = {
-      "linux-aarch64", "linux-x86_64", "macos-aarch64", "macos-x86_64", "windows-aarch64", "windows-x86_64",
+      "linux-aarch64", "linux-musl-aarch64", "linux-musl-x86_64", "linux-x86_64", "macos-aarch64", "macos-x86_64",
+      "windows-aarch64", "windows-x86_64",
    };
 
    private static final String RESOURCE_ROOT = "/org/microrti/native/";
 
    private static boolean loaded;
 
+   /** Why the library could not be loaded, once it could not. */
+   private static UnsatisfiedLinkError failure;
+
    private NativeLoader() {
    }
 
-   /** Loads the library once; the calls that follow do nothing. */
+   /**
+    * Loads the library once; the calls that follow do nothing, or throw again what the first one threw.
+    *
+    * @throws UnsatisfiedLinkError the library cannot be found or loaded; its message says why and what to do
+    */
    static synchronized void load() {
       if (loaded) {
          return;
       }
-      String path = System.getProperty(PATH_PROPERTY);
-      if (path != null && !path.isEmpty()) {
-         System.load(Paths.get(path).toAbsolutePath().toString());
-      } else {
-         loadFromResource();
+      if (failure == null) {
+         try {
+            String path = System.getProperty(PATH_PROPERTY);
+            if (path != null && !path.isEmpty()) {
+               System.load(Paths.get(path).toAbsolutePath().toString());
+            } else {
+               loadFromResource();
+            }
+            loaded = true;
+            return;
+         } catch (UnsatisfiedLinkError e) {
+            failure = e;
+         } catch (RuntimeException e) {
+            // A path the file system cannot name, a security manager that refuses: the library is not there.
+            failure = linkError("cannot load the native library of MicroRTI for Java: " + e, e);
+         }
       }
-      loaded = true;
+      throw linkError(failure.getMessage(), failure);
+   }
+
+   private static UnsatisfiedLinkError linkError(String message, Throwable cause) {
+      UnsatisfiedLinkError error = new UnsatisfiedLinkError(message);
+      error.initCause(cause);
+      return error;
    }
 
    /** The directory of the library of this platform in the jar: {@code macos-aarch64} for example. */
    public static String platform() {
-      return platform(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
+      String osName = System.getProperty("os.name", "");
+      return platform(osName, System.getProperty("os.arch", ""),
+         osName.toLowerCase(Locale.ROOT).startsWith("linux") && runsOnMusl());
    }
 
    static String platform(String osName, String osArch) {
+      return platform(osName, osArch, false);
+   }
+
+   static String platform(String osName, String osArch, boolean musl) {
       String os = osName.toLowerCase(Locale.ROOT);
       String arch = osArch.toLowerCase(Locale.ROOT);
       String system;
@@ -77,7 +116,7 @@ public final class NativeLoader {
       } else if (os.startsWith("windows")) {
          system = "windows";
       } else if (os.startsWith("linux")) {
-         system = "linux";
+         system = musl ? "linux-musl" : "linux";
       } else {
          system = os.replaceAll("[^a-z0-9]+", "");
       }
@@ -90,6 +129,21 @@ public final class NativeLoader {
          processor = arch.replaceAll("[^a-z0-9_]+", "");
       }
       return system + "-" + processor;
+   }
+
+   /** True when this virtual machine runs on the C library musl: its dynamic loader is mapped. */
+   private static boolean runsOnMusl() {
+      try (java.util.stream.Stream<String> mappings = Files.lines(Paths.get("/proc/self/maps"))) {
+         return mappings.anyMatch(NativeLoader::isMusl);
+      } catch (IOException | java.io.UncheckedIOException | SecurityException e) {
+         return false;
+      }
+   }
+
+   /** True for a line of {@code /proc/self/maps} that maps the dynamic loader (and C library) of musl. */
+   static boolean isMusl(String mapping) {
+      int file = mapping.lastIndexOf('/');
+      return file >= 0 && (mapping.startsWith("ld-musl-", file + 1) || mapping.startsWith("libc.musl-", file + 1));
    }
 
    /** The file name of the library on a platform: {@code libmicrorti_java.so} on Linux for example. */
@@ -142,7 +196,11 @@ public final class NativeLoader {
       }
       try {
          byte[] library;
-         try (InputStream in = url.openStream()) {
+         java.net.URLConnection connection = url.openConnection();
+         // Without the cache of jar files: the jar is closed with the stream, and with its class loader (a
+         // jar left open cannot be removed or replaced on Windows).
+         connection.setUseCaches(false);
+         try (InputStream in = connection.getInputStream()) {
             library = in.readAllBytes();
          }
          String configured = System.getProperty(DIRECTORY_PROPERTY);
@@ -168,12 +226,29 @@ public final class NativeLoader {
       return file.substring(file.lastIndexOf('.'));
    }
 
+   /**
+    * Loads a copy of the library. A refusal tells where the copy is and how to put it elsewhere, and, on musl,
+    * what the library needs of the system.
+    */
+   static void loadCopy(Path copy) {
+      try {
+         System.load(copy.toAbsolutePath().toString());
+      } catch (UnsatisfiedLinkError e) {
+         throw linkError(e.getMessage() + ". The native library of MicroRTI for Java was copied out of its jar to "
+            + copy.toAbsolutePath().getParent() + "; if that directory does not allow executable code, name"
+            + " another with -D" + DIRECTORY_PROPERTY + "=<directory>."
+            + (platform().startsWith("linux-musl-")
+               ? " On musl the library needs libgcc_s.so.1: on Alpine Linux, install the package libgcc." : ""),
+            e);
+      }
+   }
+
    /** A copy under a name nobody can guess, removed once loaded: the loaded library does not need its file. */
    private static void loadAndRemove(Path directory, String file, byte[] library) throws IOException {
       Path copy = Files.createTempFile(directory, "microrti-java-", suffix(file));
       try {
          Files.write(copy, library);
-         System.load(copy.toAbsolutePath().toString());
+         loadCopy(copy);
       } finally {
          try {
             Files.deleteIfExists(copy);
@@ -185,26 +260,44 @@ public final class NativeLoader {
 
    /**
     * A copy that stays, under a name made from its content: a file with that name and that content is the
-    * library already, also when another process has it loaded.
+    * library already, also when another process has it loaded. A virtual machine loads one file in one class
+    * loader only: each further class loader of this library in the same virtual machine takes the next name
+    * ({@code -1}, {@code -2}...), which the next run finds again.
     */
    private static void loadKept(Path directory, String file, byte[] library) throws IOException {
-      Path kept = directory.resolve("microrti-java-" + digest(library) + suffix(file));
-      if (!holds(kept, library)) {
-         Path fresh = Files.createTempFile(directory, "microrti-java-", ".tmp");
+      String name = "microrti-java-" + digest(library);
+      for (int n = 0; n < 16; n++) {
+         Path kept = directory.resolve(name + (n == 0 ? "" : "-" + n) + suffix(file));
+         if (!holds(kept, library) && !place(directory, kept, library)) {
+            // The name is taken by a file that cannot be replaced (loaded by another process): the next one.
+            continue;
+         }
          try {
-            Files.write(fresh, library);
-            Files.move(fresh, kept, StandardCopyOption.REPLACE_EXISTING);
-         } catch (IOException e) {
-            // The name is taken by a file that cannot be replaced: load the fresh copy under its own name.
-            if (!holds(fresh, library)) {
-               Files.write(fresh, library);
-            }
-            fresh.toFile().deleteOnExit();
-            System.load(fresh.toAbsolutePath().toString());
+            loadCopy(kept);
             return;
+         } catch (UnsatisfiedLinkError e) {
+            if (!String.valueOf(e.getMessage()).contains("another classloader")) {
+               throw e;
+            }
          }
       }
-      System.load(kept.toAbsolutePath().toString());
+      Path own = Files.createTempFile(directory, "microrti-java-", suffix(file));
+      Files.write(own, library);
+      own.toFile().deleteOnExit();
+      loadCopy(own);
+   }
+
+   /** Puts the library under this name; false when a file that cannot be replaced has it. */
+   private static boolean place(Path directory, Path kept, byte[] library) throws IOException {
+      Path fresh = Files.createTempFile(directory, "microrti-java-", ".tmp");
+      try {
+         Files.write(fresh, library);
+         Files.move(fresh, kept, StandardCopyOption.REPLACE_EXISTING);
+         return true;
+      } catch (IOException e) {
+         Files.deleteIfExists(fresh);
+         return false;
+      }
    }
 
    private static boolean holds(Path file, byte[] content) {

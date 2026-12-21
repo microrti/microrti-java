@@ -50,11 +50,13 @@ public final class EmbeddedCore {
     * @param tickPeriodSeconds the period of the wall-clock work of the RTI; 0 for the default
     */
    public static EmbeddedCore create(String password, double tickPeriodSeconds) {
+      NativeLoader.load();
       return new EmbeddedCore(Native.embeddedNew(password, tickPeriodSeconds));
    }
 
    /** The RTI of the address {@code embedded:}; it lives as long as the process. */
    public static EmbeddedCore shared() {
+      NativeLoader.load();
       return new EmbeddedCore(Native.embeddedShared());
    }
 
@@ -136,6 +138,7 @@ public final class EmbeddedCore {
 
    /** How many RTI ambassadors and embedded RTIs the native library holds, for tests. */
    public static int[] live() {
+      NativeLoader.load();
       return new int[] {Native.liveAmbassadors(), Native.liveEmbedded()};
    }
 }

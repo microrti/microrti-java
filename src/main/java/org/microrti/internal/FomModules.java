@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
+import java.net.URLConnection;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -117,7 +118,10 @@ final class FomModules {
       if (scheme.equals("jar")) {
          InputStream in;
          try {
-            in = new URL(designator).openStream();
+            URLConnection connection = new URL(designator).openConnection();
+            // Without the cache of jar files, the jar is closed with the stream: Windows locks an open file.
+            connection.setUseCaches(false);
+            in = connection.getInputStream();
          } catch (IOException | RuntimeException e) {
             throw new Unreadable(false, designator + ": " + e);
          }

@@ -11,19 +11,37 @@
   <name>MicroRTI for Java</name>
   <description>A Java client for HLA 4 (IEEE 1516.1-2025) RTIs: the standard hla.rti1516_2025 API on the MicroRTI Rust client, with an RTI inside the process.</description>
   <url>https://microrti.org</url>
+  <inceptionYear>2026</inceptionYear>
   <licenses>
     <license>
       <name>Apache-2.0</name>
       <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
     </license>
   </licenses>
+  <developers>
+    <developer>
+      <name>The MicroRTI authors</name>
+      <organization>MicroRTI</organization>
+      <organizationUrl>https://github.com/microrti</organizationUrl>
+    </developer>
+  </developers>
   <scm>
+    <connection>scm:git:https://github.com/microrti/microrti-java.git</connection>
+    <developerConnection>scm:git:https://github.com/microrti/microrti-java.git</developerConnection>
     <url>https://github.com/microrti/microrti-java</url>
   </scm>
+  <issueManagement>
+    <system>GitHub</system>
+    <url>https://github.com/microrti/microrti-java/issues</url>
+  </issueManagement>
 
   <properties>
     <maven.compiler.release>11</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- The date of every entry of the jars, so that the same sources and the same native libraries give
+         the same jars, byte for byte. The release workflow gives the date of the commit it builds. -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <junit.version>5.14.5</junit.version>
     <!-- The native library: `cargo build` of native/ puts the one of this machine into the jar. To take
          libraries built elsewhere instead (one directory <os>-<arch> per platform), give their directory:
@@ -100,6 +118,14 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-jar-plugin</artifactId>
         <version>3.5.1</version>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <!-- The name of the module on a module path; the jar has no module descriptor. -->
+              <Automatic-Module-Name>org.microrti</Automatic-Module-Name>
+            </manifestEntries>
+          </archive>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -285,6 +311,83 @@
                 </configuration>
               </execution>
             </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <!-- What Maven Central asks for besides the jar: the sources, the documentation, a signature of
+           every file. `./mvnw -Prelease -Dgpg.skip verify` makes the three jars without signing;
+           `deploy` sends them to the Central Portal, where a person publishes them (docs/RELEASING.md). -->
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.4.0</version>
+            <executions>
+              <execution>
+                <id>sources-jar</id>
+                <goals>
+                  <goal>jar-no-fork</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.12.0</version>
+            <configuration>
+              <!-- Every check but the missing comments on the packages of this library; the API of the
+                   standard (hla.*) is IEEE material, kept as it is written, and is not checked. -->
+              <doclint>all,-missing</doclint>
+              <additionalOptions>
+                <additionalOption>-Xdoclint/package:-hla.*</additionalOption>
+              </additionalOptions>
+              <quiet>true</quiet>
+              <excludePackageNames>org.microrti.internal:org.microrti.internal.*</excludePackageNames>
+            </configuration>
+            <executions>
+              <execution>
+                <id>javadoc-jar</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <configuration>
+              <!-- The passphrase comes from the environment (MAVEN_GPG_PASSPHRASE), never from a file. -->
+              <bestPractices>true</bestPractices>
+            </configuration>
+            <executions>
+              <execution>
+                <id>sign</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <!-- The files are sent and validated; publishing them stays a decision taken on the Portal. -->
+              <autoPublish>false</autoPublish>
+              <waitUntil>validated</waitUntil>
+              <deploymentName>${project.artifactId} ${project.version}</deploymentName>
+            </configuration>
           </plugin>
         </plugins>
       </build>
