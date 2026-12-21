@@ -2,7 +2,8 @@
 <!-- FOM module of the tests of declaration, object and ownership management and of data distribution
      management: ships with a subclass and directed interactions on both levels, an object class without
      dimensions and without directed interactions, attributes of both transportation types and order
-     types, interaction classes on two levels with dimensions, two dimensions and two update rates.
+     types, interaction classes on two levels with dimensions, two dimensions and three update rates,
+     one of them so low that a second update is never due while a test runs.
      No switches table: every advisory switch starts disabled and nothing is provided automatically. -->
 <objectModel xmlns="http://standards.ieee.org/IEEE1516-2025">
   <modelIdentification>
@@ -167,6 +168,10 @@
     <updateRate>
       <name>Fast</name>
       <rate>20.0</rate>
+    </updateRate>
+    <updateRate>
+      <name>Rare</name>
+      <rate>0.001</rate>
     </updateRate>
   </updateRates>
 </objectModel>
