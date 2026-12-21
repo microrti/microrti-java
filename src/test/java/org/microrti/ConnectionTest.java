@@ -3,6 +3,7 @@ package org.microrti;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -17,6 +18,8 @@ import hla.rti1516_2025.ResignAction;
 import hla.rti1516_2025.RtiConfiguration;
 import hla.rti1516_2025.RtiFactory;
 import hla.rti1516_2025.RtiFactoryFactory;
+import hla.rti1516_2025.auth.AuthorizerFactory;
+import hla.rti1516_2025.auth.AuthorizerFactoryFactory;
 import hla.rti1516_2025.auth.HLAnoCredentials;
 import hla.rti1516_2025.auth.HLAplainTextPassword;
 import hla.rti1516_2025.exceptions.AlreadyConnected;
@@ -27,6 +30,7 @@ import hla.rti1516_2025.exceptions.RTIinternalError;
 import hla.rti1516_2025.exceptions.Unauthorized;
 import hla.rti1516_2025.exceptions.UnsupportedCallbackModel;
 import java.time.Duration;
+import java.util.ServiceLoader;
 import org.junit.jupiter.api.Test;
 import org.microrti.testing.Federate;
 import org.microrti.testing.Fleet;
@@ -193,6 +197,25 @@ class ConnectionTest {
       try (EmbeddedRti open = quick(); MicroRtiAmbassador rti = open.ambassador()) {
          assertThrows(Unauthorized.class, () -> rti.connect(new Recorder().ambassador, CallbackModel.HLA_EVOKED,
             new HLAplainTextPassword("open sesame")));
+      }
+   }
+
+   /**
+    * The credentials go to the RTI, which judges them: the library registers no authorizer of its own, not
+    * even the predefined {@code HLAauthorizer} of 12.11.3.2. A known deviation, written in
+    * {@code docs/CONFORMANCE.md}; this test fails when the library gets an authorizer.
+    */
+   @Test
+   void theRtiAuthorizesAndTheLibraryRegistersNoAuthorizer() throws Exception {
+      assertNull(AuthorizerFactoryFactory.getAuthorizerFactory("HLAauthorizer"));
+      assertFalse(ServiceLoader.load(AuthorizerFactory.class).iterator().hasNext(), "no authorizer factory at all");
+      try (EmbeddedRti embedded = EmbeddedRti.builder().password("open sesame").build();
+         MicroRtiAmbassador rti = embedded.ambassador()) {
+         Recorder recorder = new Recorder();
+         assertThrows(Unauthorized.class,
+            () -> rti.connect(recorder.ambassador, CallbackModel.HLA_EVOKED, new HLAplainTextPassword("guess")));
+         rti.connect(recorder.ambassador, CallbackModel.HLA_EVOKED, new HLAplainTextPassword("open sesame"));
+         assertTrue(rti.isConnected());
       }
    }
 

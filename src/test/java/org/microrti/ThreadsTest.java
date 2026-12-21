@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hla.rti1516_2025.CallbackModel;
+import hla.rti1516_2025.FederateAmbassador;
+import hla.rti1516_2025.NullFederateAmbassador;
 import hla.rti1516_2025.ParameterHandleValueMap;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -11,8 +13,10 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.microrti.testing.Federate;
 import org.microrti.testing.Fleet;
@@ -142,6 +146,45 @@ class ThreadsTest {
          }
          busy.leave();
          sender.leave();
+      }
+   }
+
+   /**
+    * The callbacks of one connection never overlap, but nothing holds back those of two connections: a
+    * federate ambassador given to two RTI ambassadors may be called by both at once. 12.8 forbids concurrent
+    * callbacks to one federate ambassador instance; this is a known deviation of the library, written in
+    * {@code docs/CONFORMANCE.md}, and this test fails when it is corrected.
+    */
+   @Test
+   void oneFederateAmbassadorGivenToTwoConnectionsMayBeCalledByBothAtOnce() throws Exception {
+      CountDownLatch bothInside = new CountDownLatch(2);
+      AtomicInteger inside = new AtomicInteger();
+      AtomicInteger most = new AtomicInteger();
+      FederateAmbassador shared = new NullFederateAmbassador() {
+         @Override
+         public void announceSynchronizationPoint(String label, byte[] tag) {
+            most.accumulateAndGet(inside.incrementAndGet(), Math::max);
+            bothInside.countDown();
+            try {
+               // Held until the other connection delivers too, or for long if it waits for this one.
+               bothInside.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+               Thread.currentThread().interrupt();
+            }
+            inside.decrementAndGet();
+         }
+      };
+      try (EmbeddedRti embedded = EmbeddedRti.builder().tickPeriod(Duration.ofMillis(5)).build();
+         MicroRtiAmbassador first = embedded.ambassador();
+         MicroRtiAmbassador second = embedded.ambassador()) {
+         first.connect(shared, CallbackModel.HLA_IMMEDIATE);
+         second.connect(shared, CallbackModel.HLA_IMMEDIATE);
+         first.createFederationExecution("Shared", Foms.fleet());
+         first.joinFederationExecution("first", "test", "Shared");
+         second.joinFederationExecution("second", "test", "Shared");
+         first.registerFederationSynchronizationPoint("together", new byte[0]);
+         assertTrue(bothInside.await(3 * Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS), "both are announced the point");
+         assertEquals(2, most.get(), "the two connections called the shared federate ambassador at once");
       }
    }
 }

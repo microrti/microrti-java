@@ -10,6 +10,10 @@ All notable changes to this project are documented in this file. The format is b
 
 - The CI runs the interoperability scenario of MicroRTI (a federate written against the standard Java API)
   with the jar it has just built, against the MicroRTI server (`.github/interop.sh`).
+- `docs/CONFORMANCE.md`: what the library claims and its limits, the choices it made where the standard or
+  its Java API leave room, each with its clause, its reason and the test that proves it, its known
+  deviations and the inconsistencies of the Java API noticed on the way. A test fails when the page cites a
+  test that no longer exists.
 
 ### Changed
 

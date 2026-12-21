@@ -58,6 +58,9 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   (`Native.withinCallback`).
 * **The native library holds no strong reference to a Java object.** The receiver of the callbacks is a
   weak reference: an ambassador nobody can reach is released by its `Cleaner`.
+* **The conformance page follows the code.** `docs/CONFORMANCE.md` gives each choice made where the
+  standard is silent, and each known deviation, with the test that proves it. A change that settles one
+  differently changes its row and its test; a test of a known deviation fails when it is corrected.
 * **Generated files are not edited by hand.** Change `tools/gen_java.py`, run it, commit the result.
   `GeneratedCodeTest` fails when a generated file is stale and when a service, a callback or an exception
   of the standard has no Java counterpart.
@@ -91,6 +94,7 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
 | `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest`, `PrecedenceTest`, `LifecycleTest` | federates of one process on an embedded RTI |
 | `internal/ReleaseTest`, `ReachabilityTest`, `ShutdownTest` | release by the `Cleaner`, released numbers, an ambassador kept while a service runs, the exit of the virtual machine (in a child process) |
 | `NetworkTest`, `ExamplesTest` | the real `microrti` server on every transport, the examples, the `chat` federate written in Rust |
+| `ConformancePageTest` | `docs/CONFORMANCE.md`: every test it cites runs, every row of its choices, exceptions and deviations cites one |
 
 The last row needs the binaries of MicroRTI (`MICRORTI_BIN`, `MICRORTI_CHAT_BIN`, or a checkout built next
 to this repository) and is skipped without them. Run it after any change to `AmbassadorBase.java`, to
