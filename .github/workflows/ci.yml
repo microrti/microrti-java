@@ -197,6 +197,7 @@ jobs:
         run: |
           ./mvnw --batch-mode --no-transfer-progress verify
           .github/network-tests-ran.sh
+          .github/try-jar.sh "$(ls target/microrti-*.jar | grep -v -E -- '-(sources|javadoc)\.jar$')"
 
       # The newest long-term support release. The native library is already built.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -207,6 +208,7 @@ jobs:
         run: |
           ./mvnw --batch-mode --no-transfer-progress clean verify
           .github/network-tests-ran.sh
+          .github/try-jar.sh "$(ls target/microrti-*.jar | grep -v -E -- '-(sources|javadoc)\.jar$')"
 
       - name: Keep the test reports
         if: failure()
