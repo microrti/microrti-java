@@ -744,7 +744,9 @@ abstract class AmbassadorBase implements AutoCloseable {
     * <p>The RTI sees the connection end as it would see it lost: a federate still joined is resigned by
     * the RTI with its Automatic Resign Directive (4.1.6, 4.12). The federate ambassador does not receive
     * Connection Lost. Never fails, and does nothing when not connected. Unlike Disconnect it may be invoked
-    * from within a callback: no other callback is delivered then. The ambassador may connect again.
+    * from within a callback: no other callback is delivered then. Invoked while a Connect or a Disconnect of
+    * another thread is in progress, it ends the connection once that one has returned; an evoke without a
+    * connection holds back neither. The ambassador may connect again.
     */
    @Override
    public final void close() {
@@ -756,14 +758,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
          return;
       }
-      if (!lifecycle.tryLock()) {
-         // A Connect or a Disconnect of another thread is in progress. The native library may hold a Connect
-         // until an Evoke Callback of yet another thread returns, which may be never: ending the connection
-         // there first ends that evoke. The close is then done in full once the lock is free, so that a
-         // connection the Connect still makes is closed too.
-         closeNative();
-         lifecycle.lock();
-      }
+      lifecycle.lock();
       try {
          Connection connection = current.get();
          pause(connection, true);
