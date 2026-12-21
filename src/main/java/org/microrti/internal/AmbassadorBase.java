@@ -70,8 +70,9 @@ import hla.rti1516_2025.time.LogicalTimeFactoryFactory;
 import hla.rti1516_2025.time.LogicalTimeInterval;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
+import java.util.Iterator;
 import java.util.Objects;
-import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -162,6 +163,9 @@ abstract class AmbassadorBase implements AutoCloseable {
     * Join is returning here, and after a resignation). Read and written only by the thread delivering it.
     */
    private LogicalTimeFactory<?, ?> callbackTimeFactory;
+
+   /** The logical time factories found for this ambassador, by the name the RTI gave. */
+   private final ConcurrentHashMap<String, LogicalTimeFactory<?, ?>> factories = new ConcurrentHashMap<>();
 
    private final Handles.AttributeFactory attributeHandles = new Handles.AttributeFactory(this);
    private final Handles.DimensionFactory dimensionHandles = new Handles.DimensionFactory(this);
@@ -440,39 +444,73 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    private static final Float64TimeFactory FLOAT64_TIMES = new Float64TimeFactory();
 
-   /**
-    * The factory for the logical time implementation of a federation execution, or null for one nobody
-    * provides. The two standard implementations are those of this library, not looked up as a service:
-    * another library on the class path may register a factory under the same name, and its times would
-    * neither be those the native library encodes nor be refused by it. Any other implementation is the
-    * federate's own (4.1.5 of IEEE Std 1516.1-2025): its factory is found by its name, as {@link
-    * LogicalTimeFactoryFactory} finds it (a {@link java.util.ServiceLoader} service of the context class loader
-    * of the calling thread), and its times travel as the bytes it encodes.
-    */
-   private static LogicalTimeFactory<?, ?> timeFactoryNamed(String name) {
-      switch (name) {
-         case HLAinteger64TimeFactory.NAME:
-            return INTEGER64_TIMES;
-         case HLAfloat64TimeFactory.NAME:
-            return FLOAT64_TIMES;
-         default:
-            try {
-               return LogicalTimeFactoryFactory.getLogicalTimeFactory(name);
-            } catch (RuntimeException | ServiceConfigurationError e) {
-               LOG.log(System.Logger.Level.WARNING, "the logical time factories could not be looked up", e);
-               return null;
-            }
+   /** The most service entries a lookup passes over because they cannot be loaded. */
+   private static final int MOST_BROKEN_ENTRIES = 64;
+
+   /** A logical time factory looked up by name: the factory, or null with the first failure met, if any. */
+   private static final class Lookup {
+      final LogicalTimeFactory<?, ?> factory;
+      final Throwable failure;
+
+      Lookup(LogicalTimeFactory<?, ?> factory, Throwable failure) {
+         this.factory = factory;
+         this.failure = failure;
       }
    }
 
-   /** True when {@code value} is a time or an interval of the federate's own implementation {@code factory}. */
-   private static boolean ofFactory(LogicalTimeFactory<?, ?> factory, Object value, boolean interval) {
-      try {
-         Object sample = interval ? factory.makeZero() : factory.makeInitial();
-         return sample != null && sample.getClass().isInstance(value);
-      } catch (RuntimeException e) {
-         return false;
+   /**
+    * The factory for the logical time implementation of a federation execution. The two standard
+    * implementations are those of this library, not looked up as a service: another library on the class
+    * path may register a factory under the same name, and its times would neither be those the native
+    * library encodes nor be refused by it. The empty name, which the Federate Protocol does not allow in the
+    * result of Join (12.13.3.3 b of IEEE Std 1516.1-2025), is the default of 4.5.1 d, {@code HLAfloat64Time},
+    * as {@link LogicalTimeFactoryFactory} reads it. Any other implementation is the federate's own (4.1.5):
+    * its factory is the {@link ServiceLoader} service of the context class loader of the calling thread whose
+    * name it is, as {@link LogicalTimeFactoryFactory} finds it, except that an entry that cannot be loaded or
+    * named is passed over instead of ending the lookup. Its times travel as the bytes it encodes.
+    */
+   @SuppressWarnings("rawtypes")
+   private static Lookup lookUp(String name) {
+      switch (name) {
+         case HLAinteger64TimeFactory.NAME:
+            return new Lookup(INTEGER64_TIMES, null);
+         case "":
+         case HLAfloat64TimeFactory.NAME:
+            return new Lookup(FLOAT64_TIMES, null);
+         default:
+            break;
       }
+      Throwable failure = null;
+      try {
+         Iterator<LogicalTimeFactory> providers = ServiceLoader.load(LogicalTimeFactory.class).iterator();
+         for (int broken = 0; broken < MOST_BROKEN_ENTRIES; ) {
+            try {
+               if (!providers.hasNext()) {
+                  break;
+               }
+               LogicalTimeFactory<?, ?> factory = providers.next();
+               if (name.equals(factory.getName())) {
+                  return new Lookup(factory, null);
+               }
+            } catch (VirtualMachineError e) {
+               throw e;
+            } catch (Throwable e) {
+               // An entry whose class is missing or cannot be linked, a provider that fails: the next one.
+               LOG.log(System.Logger.Level.WARNING, "a logical time factory of the class path is passed over", e);
+               if (failure == null) {
+                  failure = e;
+               }
+               broken++;
+            }
+         }
+      } catch (VirtualMachineError e) {
+         throw e;
+      } catch (Throwable e) {
+         if (failure == null) {
+            failure = e;
+         }
+      }
+      return new Lookup(null, failure);
    }
 
    /**
@@ -487,20 +525,20 @@ abstract class AmbassadorBase implements AutoCloseable {
    /**
     * The encoded form of a timestamp. One that is missing, of another time implementation than the
     * federation's, or that cannot be encoded is sent as {@link #NOT_A_TIME}: the time of another
-    * implementation may have the length of a time of this one, and its bytes would be read as one.
+    * implementation may have the length of a time of this one, and its bytes would be read as one. With an
+    * implementation of the federate's own, whose classes the library does not know, that is a value of
+    * {@code HLAinteger64Time} or {@code HLAfloat64Time}; any other is the federate's to encode.
     */
    final byte[] timeBytes(LogicalTime<?, ?> time) {
       if (time == null) {
          return NOT_A_TIME;
       }
       LogicalTimeFactory<?, ?> factory = timeFactory;
-      if (factory != null) {
-         String name = factory.getName();
-         if (("HLAinteger64Time".equals(name) && !(time instanceof HLAinteger64Time))
-            || ("HLAfloat64Time".equals(name) && !(time instanceof HLAfloat64Time))
-            || (factory != INTEGER64_TIMES && factory != FLOAT64_TIMES && !ofFactory(factory, time, false))) {
-            return NOT_A_TIME;
-         }
+      boolean standard = time instanceof HLAinteger64Time || time instanceof HLAfloat64Time;
+      if ((factory == INTEGER64_TIMES && !(time instanceof HLAinteger64Time))
+         || (factory == FLOAT64_TIMES && !(time instanceof HLAfloat64Time))
+         || (factory != null && factory != INTEGER64_TIMES && factory != FLOAT64_TIMES && standard)) {
+         return NOT_A_TIME;
       }
       try {
          byte[] encoded = new byte[time.encodedLength()];
@@ -517,13 +555,11 @@ abstract class AmbassadorBase implements AutoCloseable {
          return NOT_A_TIME;
       }
       LogicalTimeFactory<?, ?> factory = timeFactory;
-      if (factory != null) {
-         String name = factory.getName();
-         if (("HLAinteger64Time".equals(name) && !(interval instanceof HLAinteger64Interval))
-            || ("HLAfloat64Time".equals(name) && !(interval instanceof HLAfloat64Interval))
-            || (factory != INTEGER64_TIMES && factory != FLOAT64_TIMES && !ofFactory(factory, interval, true))) {
-            return NOT_A_TIME;
-         }
+      boolean standard = interval instanceof HLAinteger64Interval || interval instanceof HLAfloat64Interval;
+      if ((factory == INTEGER64_TIMES && !(interval instanceof HLAinteger64Interval))
+         || (factory == FLOAT64_TIMES && !(interval instanceof HLAfloat64Interval))
+         || (factory != null && factory != INTEGER64_TIMES && factory != FLOAT64_TIMES && standard)) {
+         return NOT_A_TIME;
       }
       try {
          byte[] encoded = new byte[interval.encodedLength()];
@@ -558,17 +594,21 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    /**
     * The factory of the logical time implementation the native library names with a callback, or null
-    * without one: the one of the latest join here, or found by its name when this side has not set it yet.
+    * without one: the one a Join of this ambassador found for that name, or found now (a callback delivered
+    * while the Java side of its Join has not found it yet).
     */
    private LogicalTimeFactory<?, ?> factoryOfCallback(String name) {
       if (name == null) {
          return null;
       }
-      LogicalTimeFactory<?, ?> factory = timeFactory;
-      if (factory != null && name.equals(factory.getName())) {
-         return factory;
+      LogicalTimeFactory<?, ?> factory = factories.get(name);
+      if (factory == null) {
+         factory = lookUp(name).factory;
+         if (factory != null) {
+            factories.putIfAbsent(name, factory);
+         }
       }
-      return timeFactoryNamed(name);
+      return factory;
    }
 
    /** The interval with this encoded form, in the time implementation of the federation execution. */
@@ -946,7 +986,8 @@ abstract class AmbassadorBase implements AutoCloseable {
       // The native library joins a federation execution of any logical time implementation (4.1.5), and
       // names with each callback the implementation its times are in: a callback delivered before this
       // assignment finds the factory by that name itself.
-      LogicalTimeFactory<?, ?> factory = timeFactoryNamed(timeName);
+      Lookup lookup = lookUp(timeName);
+      LogicalTimeFactory<?, ?> factory = lookup.factory;
       if (factory == null) {
          // The RTI considers the federate joined, but this ambassador cannot serve it: undo the join.
          try {
@@ -957,8 +998,10 @@ abstract class AmbassadorBase implements AutoCloseable {
             Reference.reachabilityFence(this);
          }
          throw new CouldNotCreateLogicalTimeFactory("the federation execution uses the logical time implementation "
-            + timeName + ", for which neither this library nor the class path has a LogicalTimeFactory");
+            + timeName + ", for which neither this library nor the class path has a LogicalTimeFactory",
+            lookup.failure);
       }
+      factories.put(timeName, factory);
       timeFactory = factory;
       return new Handles.Federate(federate);
    }
@@ -1124,8 +1167,8 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
       boolean lost = false;
       deliveringConnection = connection;
-      callbackTimeFactory = factoryOfCallback(timeName);
       try {
+         callbackTimeFactory = factoryOfCallback(timeName);
          ProtoReader reader = new ProtoReader(request);
          int field = reader.next();
          if (field == 0) {

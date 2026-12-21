@@ -143,10 +143,15 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   whatever else the class path registers under these names. For any other name, Join takes the
   `LogicalTimeFactory` that `LogicalTimeFactoryFactory` finds under it: a service
   (`META-INF/services/hla.rti1516_2025.time.LogicalTimeFactory`) of the federate's jar, looked up with the
-  context class loader of the thread that joins. Its times are sent as it encodes them (12.13.3.3 f), and
-  the times of callbacks are decoded with it, also those of callbacks delivered after a resignation or while
-  Join returns. Without such a factory on the class path, Join resigns at once and raises
-  `CouldNotCreateLogicalTimeFactory`. The RTI `microrti` itself creates federation executions of the two
+  context class loader of the thread that joins (a service entry that cannot be loaded is passed over), once
+  per name and ambassador. Its times are sent as it encodes them (12.13.3.3 f); a value of `HLAinteger64Time`
+  or `HLAfloat64Time` is not one of them. The times of a callback are decoded with the implementation the
+  Rust client names with it: that of the membership current when the callback was received, also after a
+  resignation or a new Join; a callback received while a Join is in flight belongs to that Join (the Rust
+  documentation of `callback_time_implementation_name` gives the limits). Without such a factory on the
+  class path, Join resigns at once and raises `CouldNotCreateLogicalTimeFactory`, whose cause is the failure
+  of the lookup if there was one. The empty name, which the Federate Protocol does not allow in the result of
+  Join, is `HLAfloat64Time` (4.5.1 d). The RTI `microrti` itself creates federation executions of the two
   standard implementations only; another RTI may create one of the federate's.
 * **Logical times.** The encoded form and the arithmetic are those of the Rust client of MicroRTI, with one
   difference: an interval plus or minus an interval that is not zero is never the same interval, as the

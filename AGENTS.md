@@ -85,7 +85,7 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
 
 | Tests | What they drive |
 | --- | --- |
-| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest`, `ContainersTest`, `JoinTimeFactoryTest`, `FederateTimeFactoryTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI (the last one an RTI whose federation execution uses a time implementation of the federate, `testing/TickTimes`) |
+| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest`, `ContainersTest`, `JoinTimeFactoryTest`, `FederateTimeFactoryTest`, `FederateTimeLookupTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI (the last two an RTI whose federation execution uses a time implementation of the federate, `testing/TickTimes`, `testing/SubclassTimes`) |
 | `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest`, `PrecedenceTest`, `LifecycleTest` | federates of one process on an embedded RTI |
 | `internal/ReleaseTest`, `ReachabilityTest`, `ShutdownTest` | release by the `Cleaner`, released numbers, an ambassador kept while a service runs, the exit of the virtual machine (in a child process) |
 | `NetworkTest`, `ExamplesTest` | the real `microrti` server on every transport, the examples, the `chat` federate written in Rust |
