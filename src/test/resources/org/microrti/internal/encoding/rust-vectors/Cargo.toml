@@ -1,0 +1,15 @@
+# Prints the encodings of rust-vectors.txt, next to this directory, with the Rust crate microrti-encoding.
+# Not part of the build of the Java client: copy this directory out of the repository and run it there
+# (see the header of rust-vectors.txt).
+[package]
+name = "rust-vectors"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+microrti-core = "=0.7.0"
+microrti-encoding = "=0.7.0"
+
+# A package of its own, wherever it is copied.
+[workspace]

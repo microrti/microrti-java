@@ -470,6 +470,12 @@ class OpaqueDataAndArraysTest {
       array.decode(octets(0, 0, 0, 3, 1, 2, 3));
       assertEquals(3, array.size());
       assertOctets(octets(0, 0, 0, 3), array.toByteArray(), "three records without fields");
+
+      // The price of the limit: such an array is not decoded from its own encoding, which ends at the count.
+      assertEquals("element count 3 exceeds the 0 remaining octet(s)",
+         refusal(factory.createHLAvariableArray(emptyRecords), array.toByteArray()));
+      assertEquals("element count 3 exceeds the 2 remaining octet(s)",
+         refusal(factory.createHLAvariableArray(emptyRecords), octets(0, 0, 0, 3, 1, 2)));
    }
 
    /** Elements are made one at a time while decoding: a count cannot make the array create ahead. */

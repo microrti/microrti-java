@@ -145,8 +145,10 @@ public final class Encoders implements EncoderFactory {
       return new FixedArray<>(factory, size);
    }
 
+   /** {@inheritDoc} The array of elements is only read: the elements are copied into the new array. */
    @Override
    @SafeVarargs
+   @SuppressWarnings("varargs")
    public final <T extends DataElement> HLAfixedArray<T> createHLAfixedArray(T... elements) {
       return new FixedArray<>(elements);
    }
@@ -371,8 +373,10 @@ public final class Encoders implements EncoderFactory {
       return new Strings.Unicode(s);
    }
 
+   /** {@inheritDoc} The array of elements is only read: the elements are copied into the new array. */
    @Override
    @SafeVarargs
+   @SuppressWarnings("varargs")
    public final <T extends DataElement> HLAvariableArray<T> createHLAvariableArray(DataElementFactory<T> factory,
                                                                                    T... elements) {
       return new VariableArray<>(factory, elements);

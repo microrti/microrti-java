@@ -171,6 +171,26 @@ final class Checks {
       }
    }
 
+   /**
+    * Decodes octets that may be anything: the element takes them or refuses them with a
+    * {@link DecoderException}, and nothing else may come out.
+    *
+    * @return true if the element took the octets
+    */
+   static boolean decodesOrRefuses(DataElement element, byte[] octets) {
+      try {
+         element.decode(octets);
+         return true;
+      } catch (DecoderException e) {
+         if (e.getMessage() == null || e.getMessage().isEmpty()) {
+            throw new AssertionError("decoding " + hex(octets) + " was refused without a reason", e);
+         }
+         return false;
+      } catch (RuntimeException | Error e) {
+         throw new AssertionError("decoding " + hex(octets) + " threw " + e, e);
+      }
+   }
+
    /** The message of the {@link DecoderException} that decoding {@code octets} must throw. */
    static String refusal(DataElement element, byte[] octets) {
       return assertThrows(DecoderException.class, () -> element.decode(octets),
