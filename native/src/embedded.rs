@@ -3,6 +3,7 @@
 use std::sync::OnceLock;
 
 use microrti_client::embedded::{EmbeddedRti, RtiConfig};
+use microrti_client::global_connectors;
 
 use crate::registry::Registry;
 
@@ -17,6 +18,16 @@ static SHARED: OnceLock<i64> = OnceLock::new();
 /// True for the number of the process-wide embedded RTI.
 pub fn is_shared(id: i64) -> bool {
     SHARED.get() == Some(&id)
+}
+
+/// Makes the address scheme [`SHARED_SCHEME`] reach an RTI when nothing is registered for it: the
+/// process-wide one, created the first time or registered again after `EmbeddedRti.unregister`.
+pub fn reach_shared() {
+    let id = shared();
+    let registered = global_connectors().schemes().iter().any(|scheme| scheme == SHARED_SCHEME);
+    if !registered && let Ok(rti) = EMBEDDED.get(id) {
+        rti.register(SHARED_SCHEME);
+    }
 }
 
 /// The number of the process-wide embedded RTI, created and registered for the address scheme

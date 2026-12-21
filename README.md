@@ -86,7 +86,7 @@ and the others) and of TLS (`TLS_TRUST_ANCHORS`...); the `ConfigurationResult` t
 Connect without a configuration reaches the default address, `tcp://localhost:15164`.
 
 `EmbeddedRti` gives more control over an RTI inside the process: a password, the period of its wall-clock
-work, an address scheme of its own, and which FOM modules named by URL it reads.
+work, an address scheme of its own (`register`, `unregister`), and which FOM modules named by URL it reads.
 
 ```java
 try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {

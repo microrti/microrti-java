@@ -83,6 +83,9 @@ final class Native {
    /** 0 when not connected, 1 when connected, 2 when joined to a federation execution. */
    static native int state(long ambassador);
 
+   /** True when the calling thread is delivering a callback of this ambassador. */
+   static native boolean withinCallback(long ambassador);
+
    /**
     * Exchanges one service with the RTI.
     *
@@ -109,6 +112,9 @@ final class Native {
 
    /** Registers an embedded RTI for an address scheme, process-wide. */
    static native void embeddedRegister(long embedded, String scheme);
+
+   /** Removes the registration of an embedded RTI for an address scheme; false when it does not lead to it. */
+   static native boolean embeddedUnregister(long embedded, String scheme);
 
    /** Sets which FOM modules named by URL the RTI reads: 0 all, 1 none, 2 the files of a directory. */
    static native void embeddedSetFomUrlPolicy(long embedded, int kind, String directory);

@@ -8,7 +8,9 @@
 //! * The RTI ambassador of the Rust client keeps the state of the connection: Connect, Disconnect, Join
 //!   and Resign Federation Execution, Evoke Callback, Evoke Multiple Callbacks, Enable and Disable
 //!   Callbacks go through its typed methods ([`ambassador`]).
-//! * Every other service is a `CallRequest` the Java side has encoded: it goes straight to the link.
+//! * Every other service is a `CallRequest` the Java side has encoded: it goes through the raw call of the
+//!   ambassador, which handles the connection as for a typed service.
+//! * Callbacks reach the Java side as the `CallbackRequest` messages the RTI sent, not decoded.
 //! * Callbacks are delivered inside Evoke Callback and Evoke Multiple Callbacks only, on the Java thread
 //!   that invoked them: no thread of this library ever enters the Java virtual machine.
 //! * A handle is a number of a [`registry`], never an address.

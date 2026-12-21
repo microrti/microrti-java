@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
-The first version, on top of the MicroRTI Rust crates 0.7.0.
+The first version, on top of the MicroRTI Rust crates 0.7.1.
 
 ### Added
 
@@ -20,6 +20,7 @@ The first version, on top of the MicroRTI Rust crates 0.7.0.
   `embedded:` or by an address scheme of its own; a password, the period of its wall-clock work and the
   policy for the FOM modules named by URL (`FomUrlPolicy`).
 - `org.microrti.MicroRtiAmbassador`: `close()` and `isConnected()`, on every ambassador.
+- `EmbeddedRti.unregister(scheme)`: the address scheme no longer reaches the RTI nor keeps it alive.
 - FOM module designators: file paths, `file:` URIs and `jar:` URLs are read by the library, other URLs by
   the RTI.
 - The native library for the platform that builds, loaded from the jar; a build can take libraries built

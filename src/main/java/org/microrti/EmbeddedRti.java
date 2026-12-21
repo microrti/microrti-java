@@ -103,7 +103,8 @@ public final class EmbeddedRti implements AutoCloseable {
    /**
     * Registers this RTI for an address scheme, process-wide: afterwards an RTI ambassador of the factory
     * reaches it with an RTI address such as {@code lab:} when {@code scheme} is {@code lab}. The
-    * registration keeps the RTI alive and replaces whatever the scheme reached before.
+    * registration keeps the RTI alive until {@link #unregister} removes it, and replaces whatever the scheme
+    * reached before.
     *
     * @throws IllegalArgumentException the text has not the form of a scheme (a letter, then letters, digits,
     *         {@code +}, {@code -} or {@code .})
@@ -113,6 +114,17 @@ public final class EmbeddedRti implements AutoCloseable {
          throw new IllegalArgumentException("not an address scheme: " + scheme);
       }
       core.register(scheme);
+   }
+
+   /**
+    * Removes the registration of this RTI for an address scheme (in any case): afterwards the scheme no
+    * longer reaches it and no longer keeps it alive. A scheme registered since for another RTI stays as it
+    * is. The ambassadors connected through the scheme keep their connection.
+    *
+    * @return whether the scheme led to this RTI
+    */
+   public boolean unregister(String scheme) {
+      return core.unregister(Objects.requireNonNull(scheme, "scheme"));
    }
 
    /**
@@ -158,8 +170,9 @@ public final class EmbeddedRti implements AutoCloseable {
    }
 
    /**
-    * Lets go of the RTI. It ends once no ambassador and no address scheme uses it; the ambassadors made
-    * from it stay usable until then. {@link #shared()} is not affected.
+    * Lets go of the RTI. It ends once no ambassador and no address scheme uses it ({@link #unregister}
+    * removes a scheme); the ambassadors made from it stay usable until then. {@link #shared()} is not
+    * affected.
     */
    @Override
    public void close() {

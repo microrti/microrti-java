@@ -51,7 +51,10 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   the failure as text; the Rust client reports it to the RTI as `FederateInternalError`.
 * **The Rust client keeps the state.** Connect, Disconnect, Join, Resign, Evoke Callback, Evoke Multiple
   Callbacks, Enable and Disable Callbacks go through its typed methods; do not rebuild its state machine in
-  Java. Every other service is a `CallRequest` exchanged on the link.
+  Java. Every other service is a `CallRequest` exchanged by the raw call of the Rust client
+  (`RtiAmbassador::call_raw`); callbacks arrive as the `CallbackRequest` messages the RTI sent
+  (`RtiAmbassador::connect_raw`). Whether a thread is delivering a callback is the Rust client's to say
+  (`Native.withinCallback`).
 * **The native library holds no strong reference to a Java object.** The receiver of the callbacks is a
   weak reference: an ambassador nobody can reach is released by its `Cleaner`.
 * **Generated files are not edited by hand.** Change `tools/gen_java.py`, run it, commit the result.

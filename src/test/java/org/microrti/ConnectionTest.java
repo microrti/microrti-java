@@ -234,4 +234,34 @@ class ConnectionTest {
          creator.leave();
       }
    }
+
+   @Test
+   void anUnregisteredSchemeNoLongerReachesItsEmbeddedRti() throws Exception {
+      try (EmbeddedRti first = quick(); EmbeddedRti second = quick()) {
+         RTIambassador outside = RtiFactoryFactory.getRtiFactory("MicroRTI").getRtiAmbassador();
+         RtiConfiguration lab = RtiConfiguration.createConfiguration().withRtiAddress("lab-gone://here");
+         first.register("lab-gone");
+         assertTrue(outside.connect(new Recorder().ambassador, CallbackModel.HLA_EVOKED, lab).addressUsed);
+         outside.disconnect();
+         assertTrue(first.unregister("LAB-GONE"), "schemes are case insensitive");
+         assertFalse(first.unregister("lab-gone"), "already removed");
+         ConnectionFailed failed = assertThrows(ConnectionFailed.class,
+            () -> outside.connect(new Recorder().ambassador, CallbackModel.HLA_EVOKED, lab));
+         assertTrue(failed.getMessage().contains("lab-gone"), failed.getMessage());
+
+         // A scheme another RTI registered since is not the first one's to remove.
+         first.register("lab-taken");
+         second.register("lab-taken");
+         assertFalse(first.unregister("lab-taken"));
+         assertTrue(second.unregister("lab-taken"));
+         assertThrows(NullPointerException.class, () -> first.unregister(null));
+      }
+      // The address embedded: reaches the process-wide RTI again after its scheme was removed.
+      assertTrue(EmbeddedRti.shared().unregister("embedded"));
+      RTIambassador shared = RtiFactoryFactory.getRtiFactory("MicroRTI").getRtiAmbassador();
+      ConfigurationResult result = shared.connect(new Recorder().ambassador, CallbackModel.HLA_EVOKED,
+         RtiConfiguration.createConfiguration().withRtiAddress("embedded:"));
+      assertTrue(result.addressUsed);
+      shared.disconnect();
+   }
 }

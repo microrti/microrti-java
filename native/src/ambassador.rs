@@ -1,35 +1,29 @@
-//! One RTI ambassador of the Rust client with the link its Connect opened.
+//! One RTI ambassador of the Rust client.
 //!
-//! The ambassador of the client keeps everything that has state. The link is kept beside it for the
-//! services the Java side encodes itself: they are exchanged on the link directly, and a fault they meet is
-//! shown to the ambassador, which then behaves as if the service had gone through it.
+//! The ambassador of the client keeps everything that has state. The services the Java side encodes
+//! itself go through it as raw calls, and the callbacks reach the Java side as the messages the RTI sent.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use jni::objects::{JObject, JString, JValue};
 use jni::refs::Weak;
 use jni::{JavaVM, jni_sig, jni_str};
 use microrti_client::embedded::EmbeddedRti;
-use microrti_client::proto::call_request::CallRequest as Call;
-use microrti_client::proto::{CallRequest, CallResponse};
+use microrti_client::proto::{CallRequest, CallResponse, CallbackRequest};
 use microrti_client::testing::MockLink;
 use microrti_client::{
-    Callback, CallbackFn, CallbackModel, CallbackResult, ConfigurationResult, ConfigurationUsage,
-    Credentials, ExceptionKind, FederateInternalError, FomModule, JoinResult, LinkCallback, LinkError,
-    LinkFactory, LinkState, ResignAction, RtiAmbassador, RtiConfiguration, RtiError, RtiLink, RtiResult,
-    global_connectors,
+    CallbackModel, CallbackResult, ConfigurationResult, Credentials, FederateInternalError, FomModule,
+    JoinResult, LinkError, LinkFactory, ResignAction, RtiAmbassador, RtiConfiguration, RtiError, RtiLink,
+    RtiResult, global_connectors,
 };
 use prost::Message;
 
-use crate::embedded::{SHARED_SCHEME, shared};
+use crate::embedded::{SHARED_SCHEME, reach_shared};
 use crate::registry::Registry;
 
 /// The RTI ambassadors the Java side holds.
 pub static AMBASSADORS: Registry<Ambassador> = Registry::new("RTI ambassador");
-
-/// The link of the current connection, shared with the connector that opens it.
-type LinkSlot = Arc<Mutex<Option<Arc<dyn RtiLink>>>>;
 
 /// Where the links of an ambassador come from.
 pub enum Source {
@@ -41,33 +35,27 @@ pub enum Source {
     Mock(Arc<MockLink>),
 }
 
-/// Opens the link of a Connect and keeps it for the direct calls.
-struct Connector {
-    source: Source,
-    slot: LinkSlot,
-}
+/// Opens the link of a Connect.
+struct Connector(Source);
 
 impl LinkFactory for Connector {
     fn open(&self, configuration: &RtiConfiguration) -> Result<Arc<dyn RtiLink>, LinkError> {
-        let link = match &self.source {
-            Source::Embedded(embedded) => embedded.open(configuration)?,
-            Source::Mock(link) => Arc::clone(link) as Arc<dyn RtiLink>,
+        self.open_selected(configuration).map(|(link, _)| link)
+    }
+
+    /// Through the process-wide connectors the scheme of the RTI address may choose the link: the result
+    /// of Connect then tells that the address was used (4.2).
+    fn open_selected(&self, configuration: &RtiConfiguration) -> Result<(Arc<dyn RtiLink>, bool), LinkError> {
+        match &self.0 {
+            Source::Embedded(embedded) => embedded.open_selected(configuration),
+            Source::Mock(link) => Ok((Arc::clone(link) as Arc<dyn RtiLink>, false)),
             Source::Global => {
-                let scheme = scheme(configuration.rti_address());
-                if scheme.as_deref() == Some(SHARED_SCHEME) && !registered(SHARED_SCHEME) {
-                    shared();
+                if scheme(configuration.rti_address()).as_deref() == Some(SHARED_SCHEME) {
+                    reach_shared();
                 }
-                let link = global_connectors().open(configuration)?;
-                // The ambassador of the client cannot know that the address chose the connector, since
-                // this connector is the only one it sees: the link says so in its place (4.2).
-                match scheme {
-                    Some(scheme) if registered(&scheme) => Arc::new(ChosenByAddress(link)),
-                    _ => link,
-                }
+                global_connectors().open_selected(configuration)
             }
-        };
-        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&link));
-        Ok(link)
+        }
     }
 }
 
@@ -81,70 +69,20 @@ fn scheme(address: &str) -> Option<String> {
     valid.then(|| scheme.to_ascii_lowercase())
 }
 
-fn registered(scheme: &str) -> bool {
-    global_connectors().schemes().iter().any(|known| known == scheme)
-}
-
-/// A link whose connector was chosen by the scheme of the RTI address: the address was used.
-struct ChosenByAddress(Arc<dyn RtiLink>);
-
-impl RtiLink for ChosenByAddress {
-    fn call(&self, request: CallRequest) -> Result<CallResponse, LinkError> {
-        self.0.call(request)
-    }
-
-    fn call_timeout(
-        &self,
-        request: CallRequest,
-        timeout: Duration,
-    ) -> Result<Option<CallResponse>, LinkError> {
-        self.0.call_timeout(request, timeout)
-    }
-
-    fn next_callback(&self, timeout: Option<Duration>) -> Result<Option<LinkCallback>, LinkError> {
-        self.0.next_callback(timeout)
-    }
-
-    fn respond(&self, id: u64, response: microrti_client::proto::CallbackResponse) -> Result<(), LinkError> {
-        self.0.respond(id, response)
-    }
-
-    fn state(&self) -> LinkState {
-        self.0.state()
-    }
-
-    fn close(&self) {
-        self.0.close();
-    }
-
-    fn configuration_usage(&self) -> ConfigurationUsage {
-        let mut usage = self.0.configuration_usage();
-        usage.address_used = true;
-        usage
-    }
-}
-
-fn not_connected(details: impl Into<String>) -> RtiError {
-    RtiError::new(ExceptionKind::NotConnected, details)
-}
-
 /// An RTI ambassador as the Java side sees it.
 pub struct Ambassador {
     rti: RtiAmbassador,
-    link: LinkSlot,
     mock: Option<Arc<MockLink>>,
 }
 
 impl Ambassador {
     /// A new ambassador, not connected.
     pub fn new(source: Source) -> Self {
-        let link = LinkSlot::default();
         let mock = match &source {
             Source::Mock(mock) => Some(Arc::clone(mock)),
             _ => None,
         };
-        let rti = RtiAmbassador::with_connector(Connector { source, slot: Arc::clone(&link) });
-        Ambassador { rti, link, mock }
+        Ambassador { rti: RtiAmbassador::with_connector(Connector(source)), mock }
     }
 
     /// The scripted link of an ambassador made for the tests.
@@ -153,7 +91,7 @@ impl Ambassador {
     }
 
     /// Connect (4.2). The callbacks of the connection go to the Java object `sink`, held weakly: its
-    /// method `deliver(long, byte[])` receives `connection` and each callback request.
+    /// method `deliver(long, byte[])` receives `connection` and each callback request, as the RTI sent it.
     ///
     /// The client is always connected in the EVOKED callback model: callbacks are delivered inside
     /// [`Ambassador::evoke`], on the Java thread that invokes it.
@@ -164,39 +102,18 @@ impl Ambassador {
         configuration: Option<&RtiConfiguration>,
         credentials: Option<&Credentials>,
     ) -> RtiResult<ConfigurationResult> {
-        let federate = CallbackFn::new(move |callback: Callback| deliver(&sink, connection, &callback));
-        let model = CallbackModel::Evoked;
-        match (configuration, credentials) {
-            (None, None) => self.rti.connect(federate, model),
-            (None, Some(credentials)) => self.rti.connect_with_credentials(federate, model, credentials),
-            (Some(configuration), None) => {
-                self.rti.connect_with_configuration(federate, model, configuration)
-            }
-            (Some(configuration), Some(credentials)) => self.rti.connect_with_configuration_and_credentials(
-                federate,
-                model,
-                configuration,
-                credentials,
-            ),
-        }
+        let federate = move |request: CallbackRequest| deliver(&sink, connection, &request.encode_to_vec());
+        self.rti.connect_raw(federate, CallbackModel::Evoked, configuration, credentials)
     }
 
     /// Disconnect (4.3).
     pub fn disconnect(&self) -> RtiResult<()> {
-        self.rti.disconnect()?;
-        self.forget_link();
-        Ok(())
+        self.rti.disconnect()
     }
 
     /// Ends the connection without Disconnect, whatever the state of the federate.
     pub fn close(&self) {
         self.rti.close();
-        self.forget_link();
-    }
-
-    fn forget_link(&self) {
-        let link = self.link.lock().unwrap_or_else(PoisonError::into_inner).take();
-        drop(link);
     }
 
     /// Join Federation Execution (4.11), with the optional federate name and FOM modules.
@@ -247,71 +164,41 @@ impl Ambassador {
         self.rti.disable_callbacks()
     }
 
-    /// 0 when not connected, 1 when connected, 2 when joined to a federation execution.
+    /// 0 when not connected, 1 when connected, 2 when joined to a federation execution. Also notices a
+    /// fault of the connection.
     pub fn state(&self) -> i32 {
-        if !self.rti.is_connected() {
-            0
-        } else if self.rti.time_kind().is_ok() {
+        if self.rti.is_joined() {
             2
-        } else {
+        } else if self.rti.is_connected() {
             1
+        } else {
+            0
         }
     }
 
-    /// Exchanges on the link one service the Java side encoded. An exception of the RTI is a successful
-    /// exchange: it comes back as the `ExceptionData` alternative of the response.
-    ///
-    /// The services whose outcome the ambassador of the client must know are refused here: they have
-    /// methods of their own.
+    /// True when the calling thread is delivering a callback of this ambassador: the six services of 12.8
+    /// are refused there.
+    pub fn within_callback(&self) -> bool {
+        self.rti.is_within_callback()
+    }
+
+    /// Exchanges one service the Java side encoded. An exception of the RTI is a successful exchange: it
+    /// comes back as the `ExceptionData` alternative of the response. The services whose outcome the
+    /// ambassador of the client must know are refused: they have methods of their own.
     pub fn call(&self, request: CallRequest) -> RtiResult<CallResponse> {
-        match &request.call_request {
-            None => return Err(RtiError::internal("call request without a known alternative")),
-            Some(
-                Call::ConnectRequest(_)
-                | Call::ConnectWithCredentialsRequest(_)
-                | Call::ConnectWithConfigurationRequest(_)
-                | Call::ConnectWithConfigurationAndCredentialsRequest(_)
-                | Call::DisconnectRequest(_)
-                | Call::JoinFederationExecutionRequest(_)
-                | Call::JoinFederationExecutionWithModulesRequest(_)
-                | Call::JoinFederationExecutionWithNameRequest(_)
-                | Call::JoinFederationExecutionWithNameAndModulesRequest(_)
-                | Call::ResignFederationExecutionRequest(_),
-            ) => return Err(RtiError::internal("this service is not exchanged as a raw call request")),
-            Some(_) => {}
-        }
-        // Also notices a fault the link reported since the last exchange.
-        if !self.rti.is_connected() {
-            return Err(not_connected("not connected to an RTI"));
-        }
-        let link = self.link.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let Some(link) = link else {
-            return Err(not_connected("not connected to an RTI"));
-        };
-        match link.call(request) {
-            Ok(response) => Ok(response),
-            Err(LinkError::Lost(reason)) => {
-                // The ambassador looks at the link and leaves the Connected state: the federate is told
-                // with Connection Lost (4.4), once.
-                let _ = self.rti.is_connected();
-                Err(not_connected(format!("connection lost: {reason}")))
-            }
-            Err(LinkError::Closed) => Err(not_connected("the link to the RTI is closed")),
-            Err(error) => Err(RtiError::internal(error.to_string())),
-        }
+        self.rti.call_raw(request)
     }
 }
 
-/// Hands one callback to the Java side, on the Java thread that is inside Evoke Callback, and reports
-/// what the federate ambassador did with it. No Java exception is left pending.
-fn deliver(sink: &Weak<JObject<'static>>, connection: i64, callback: &Callback) -> CallbackResult {
-    let request = callback.encode().encode_to_vec();
+/// Hands one callback request to the Java side, on the Java thread that is inside Evoke Callback, and
+/// reports what the federate ambassador did with it. No Java exception is left pending.
+fn deliver(sink: &Weak<JObject<'static>>, connection: i64, request: &[u8]) -> CallbackResult {
     let delivered = JavaVM::singleton().and_then(|vm| {
         vm.with_local_frame(8, |env| -> jni::errors::Result<Option<String>> {
             let Some(target) = sink.upgrade_local(env)? else {
                 return Ok(Some("the RTI ambassador of this connection is gone".to_owned()));
             };
-            let bytes = env.byte_array_from_slice(&request)?;
+            let bytes = env.byte_array_from_slice(request)?;
             let failure = env.call_method(
                 &target,
                 jni_str!("deliver"),

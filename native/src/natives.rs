@@ -51,11 +51,13 @@ pub const METHODS: &[NativeMethod] = &[
     native!(enable_callbacks(ambassador: jlong)),
     native!(disable_callbacks(ambassador: jlong)),
     native!(state(ambassador: jlong) -> jint),
+    native!(within_callback(ambassador: jlong) -> jboolean),
     native!(call(ambassador: jlong, request: jbyte[]) -> jbyte[]),
     native!(embedded_new(password: JString, tick_period: jdouble) -> jlong),
     native!(embedded_shared() -> jlong),
     native!(embedded_free(embedded: jlong)),
     native!(embedded_register(embedded: jlong, scheme: JString)),
+    native!(embedded_unregister(embedded: jlong, scheme: JString) -> jboolean),
     native!(embedded_set_fom_url_policy(embedded: jlong, kind: jint, directory: JString)),
     native!(embedded_fom_url_policy(embedded: jlong) -> JString),
     native!(embedded_set_fom_url_timeout(embedded: jlong, timeout: jdouble)),
@@ -285,6 +287,14 @@ fn state<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlo
     Ok(AMBASSADORS.get(ambassador)?.state())
 }
 
+fn within_callback<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<jboolean> {
+    Ok(AMBASSADORS.get(ambassador)?.within_callback())
+}
+
 fn call<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
@@ -341,6 +351,17 @@ fn embedded_register<'local>(
     let scheme = text(env, &scheme, "the address scheme")?;
     EMBEDDED.get(embedded)?.register(&scheme);
     Ok(())
+}
+
+/// Removes the registration of the RTI for an address scheme; false when the scheme does not lead to it.
+fn embedded_unregister<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    embedded: jlong,
+    scheme: JString<'local>,
+) -> Outcome<jboolean> {
+    let scheme = text(env, &scheme, "the address scheme")?;
+    Ok(EMBEDDED.get(embedded)?.unregister(&scheme))
 }
 
 fn embedded_set_fom_url_policy<'local>(

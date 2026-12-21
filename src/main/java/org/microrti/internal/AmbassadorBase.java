@@ -119,8 +119,10 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    private final AtomicReference<Connection> current = new AtomicReference<>();
 
-   /** The thread that is executing a callback of this ambassador, and the connection of that callback. */
-   private volatile Thread deliveringThread;
+   /**
+    * The connection of the callback in progress, if any. Callbacks of one ambassador never run concurrently;
+    * whether the calling thread is the one delivering is the native library's to say.
+    */
    private volatile Connection deliveringConnection;
 
    /**
@@ -246,7 +248,11 @@ abstract class AmbassadorBase implements AutoCloseable {
    }
 
    private boolean inCallback() {
-      return deliveringThread == Thread.currentThread();
+      try {
+         return Native.withinCallback(handle);
+      } catch (NativeException e) {
+         return false;
+      }
    }
 
    // ---- Exceptions ----
@@ -886,7 +892,6 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
       boolean lost = false;
       deliveringConnection = connection;
-      deliveringThread = Thread.currentThread();
       try {
          ProtoReader reader = new ProtoReader(request);
          int field = reader.next();
@@ -903,7 +908,6 @@ abstract class AmbassadorBase implements AutoCloseable {
          LOG.log(System.Logger.Level.WARNING, "a callback failed", e);
          return e.toString();
       } finally {
-         deliveringThread = null;
          deliveringConnection = null;
          if (lost) {
             // The connection is over, whether the RTI or the library reported it (4.4).

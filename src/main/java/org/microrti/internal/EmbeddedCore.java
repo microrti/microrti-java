@@ -76,6 +76,15 @@ public final class EmbeddedCore {
       }
    }
 
+   /** Removes the registration of the RTI for an address scheme; false when the scheme does not lead to it. */
+   public boolean unregister(String scheme) {
+      try {
+         return Native.embeddedUnregister(handle, scheme);
+      } catch (NativeException e) {
+         throw gone(e);
+      }
+   }
+
    /** Sets which FOM modules named by URL the RTI reads: 0 all, 1 none, 2 the files of a directory. */
    public void setFomUrlPolicy(int kind, String directory) {
       try {

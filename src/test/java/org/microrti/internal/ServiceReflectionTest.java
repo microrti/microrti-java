@@ -160,14 +160,6 @@ class ServiceReflectionTest {
       return arguments;
    }
 
-   /**
-    * A result the empty response of the scripted link may not hold: a handle (the link answers one without
-    * bytes) or a logical time (no bytes are no time).
-    */
-   private static boolean needsAResult(Class<?> type) {
-      return type.getSimpleName().endsWith("Handle") || type == LogicalTime.class || type == LogicalTimeInterval.class;
-   }
-
    @Test
    void everyGeneratedServiceSendsTheRequestOfItsService() throws Exception {
       int invoked = 0;
@@ -176,15 +168,15 @@ class ServiceReflectionTest {
          if (request == null) {
             continue;
          }
-         Object result = null;
+         // Without a script the link answers every service with a response its method accepts: a returned
+         // handle has the bytes 00 00 00 01, a returned time is zero.
          try {
-            result = method.invoke(mock.rti, arguments(method));
+            Object result = method.invoke(mock.rti, arguments(method));
             if (method.getReturnType() != void.class) {
                assertNotNull(result, signature(method));
             }
          } catch (InvocationTargetException e) {
-            assertTrue(needsAResult(method.getReturnType()), signature(method) + ": " + e.getCause());
-            assertSame(RTIinternalError.class, e.getCause().getClass(), signature(method));
+            fail(signature(method) + ": " + e.getCause());
          }
          assertEquals(Collections.singletonList(request), mock.takeRequests(), signature(method));
          invoked++;
