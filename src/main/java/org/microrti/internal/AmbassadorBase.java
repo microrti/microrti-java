@@ -335,18 +335,30 @@ abstract class AmbassadorBase implements AutoCloseable {
       return null;
    }
 
-   /** The encoded form of a timestamp; one of another time implementation than the federation's is refused. */
-   final byte[] timeBytes(LogicalTime<?, ?> time) throws InvalidLogicalTime {
+   /**
+    * What is sent for a time or an interval the library cannot send: no bytes, which are no logical time of
+    * any representation. The RTI refuses it with {@link InvalidLogicalTime} or {@link InvalidLookahead}, or
+    * with an exception listed after these in the signature of the service when one applies, such as the
+    * state of the federate (1.5 of IEEE Std 1516.1-2025: the exception listed last has precedence). Only
+    * the RTI knows that state, so the library does not refuse such a time itself.
+    */
+   private static final byte[] NOT_A_TIME = new byte[0];
+
+   /**
+    * The encoded form of a timestamp. One that is missing, of another time implementation than the
+    * federation's, or that cannot be encoded is sent as {@link #NOT_A_TIME}: the time of another
+    * implementation may have the length of a time of this one, and its bytes would be read as one.
+    */
+   final byte[] timeBytes(LogicalTime<?, ?> time) {
       if (time == null) {
-         throw new InvalidLogicalTime("the logical time is null");
+         return NOT_A_TIME;
       }
       LogicalTimeFactory<?, ?> factory = timeFactory;
       if (factory != null) {
          String name = factory.getName();
          if (("HLAinteger64Time".equals(name) && !(time instanceof HLAinteger64Time))
             || ("HLAfloat64Time".equals(name) && !(time instanceof HLAfloat64Time))) {
-            throw new InvalidLogicalTime(
-               "the federation execution uses " + name + ", the logical time is a " + time.getClass().getName());
+            return NOT_A_TIME;
          }
       }
       try {
@@ -354,22 +366,21 @@ abstract class AmbassadorBase implements AutoCloseable {
          time.encode(encoded, 0);
          return encoded;
       } catch (RTIexception | RuntimeException e) {
-         throw new InvalidLogicalTime("the logical time cannot be encoded: " + e);
+         return NOT_A_TIME;
       }
    }
 
-   /** The encoded form of a lookahead; one of another time implementation than the federation's is refused. */
-   final byte[] intervalBytes(LogicalTimeInterval<?> interval) throws InvalidLookahead {
+   /** The encoded form of a lookahead, or {@link #NOT_A_TIME} for one the library cannot send. */
+   final byte[] intervalBytes(LogicalTimeInterval<?> interval) {
       if (interval == null) {
-         throw new InvalidLookahead("the lookahead is null");
+         return NOT_A_TIME;
       }
       LogicalTimeFactory<?, ?> factory = timeFactory;
       if (factory != null) {
          String name = factory.getName();
          if (("HLAinteger64Time".equals(name) && !(interval instanceof HLAinteger64Interval))
             || ("HLAfloat64Time".equals(name) && !(interval instanceof HLAfloat64Interval))) {
-            throw new InvalidLookahead(
-               "the federation execution uses " + name + ", the lookahead is a " + interval.getClass().getName());
+            return NOT_A_TIME;
          }
       }
       try {
@@ -377,7 +388,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          interval.encode(encoded, 0);
          return encoded;
       } catch (RTIexception | RuntimeException e) {
-         throw new InvalidLookahead("the lookahead cannot be encoded: " + e);
+         return NOT_A_TIME;
       }
    }
 
