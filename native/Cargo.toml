@@ -17,7 +17,8 @@ crate-type = ["cdylib"]
 dunce = "1.0.5"
 jni = "0.22.5"
 # `test-util` gives the scripted link `MockLink`, which the tests of the Java side drive through the
-# native methods `mock*`. The library needs nothing else of it.
+# native methods `mock*`. The library needs nothing else of it, and keeps it because the release runs the
+# whole test suite on the very libraries it puts into the jar.
 microrti-client = { version = "0.7.1", features = ["fedpro", "embedded", "test-util"] }
 microrti-proto = "0.7.1"
 # The version `microrti-proto` generates its messages for.
