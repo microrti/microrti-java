@@ -9,7 +9,9 @@ the Java Native Interface. A federate written against the standard API only chan
   exceptions of its signature;
 * **the logical times** `HLAinteger64Time` and `HLAfloat64Time`, found by `LogicalTimeFactoryFactory`, and
   **the encoding helpers** of `hla.rti1516_2025.encoding`, given by `RtiFactory.getEncoderFactory()`: both
-  are compared octet for octet with the Rust crates of MicroRTI;
+  are compared octet for octet with the Rust crates of MicroRTI; and **the logical time implementations of
+  the federate**, a `LogicalTimeFactory` registered as a service, for an RTI whose federation executions
+  use one;
 * **any HLA 4 RTI** that speaks the Federate Protocol (12.13), over TCP, TLS, WebSocket or secure
   WebSocket;
 * **an RTI inside the process** (`org.microrti.EmbeddedRti`, or the RTI address `embedded:`) for tests,
@@ -136,6 +138,16 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   `NullPointerException` that names it. Tags delivered by callbacks are never null.
 * **Conveyed regions** (9.1.7) are region handles the library makes from the ranges the Federate Protocol
   carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else.
+* **Logical time implementations.** A federation execution uses the logical time implementation named at
+  its creation (4.1.5). For `HLAinteger64Time` and `HLAfloat64Time`, Join takes the factories of this library,
+  whatever else the class path registers under these names. For any other name, Join takes the
+  `LogicalTimeFactory` that `LogicalTimeFactoryFactory` finds under it: a service
+  (`META-INF/services/hla.rti1516_2025.time.LogicalTimeFactory`) of the federate's jar, looked up with the
+  context class loader of the thread that joins. Its times are sent as it encodes them (12.13.3.3 f), and
+  the times of callbacks are decoded with it, also those of callbacks delivered after a resignation or while
+  Join returns. Without such a factory on the class path, Join resigns at once and raises
+  `CouldNotCreateLogicalTimeFactory`. The RTI `microrti` itself creates federation executions of the two
+  standard implementations only; another RTI may create one of the federate's.
 * **Logical times.** The encoded form and the arithmetic are those of the Rust client of MicroRTI, with one
   difference: an interval plus or minus an interval that is not zero is never the same interval, as the
   comment of `LogicalTimeInterval` in the standard API asks, where the Rust client returns the rounded sum.
@@ -164,8 +176,6 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
 
 ## Limits
 
-* Logical times are `HLAinteger64Time` and `HLAfloat64Time`; joining a federation execution with another
-  logical time implementation raises `CouldNotCreateLogicalTimeFactory`.
 * A thread waiting in Evoke Callback is not woken by `Thread.interrupt()`; give the wait a bound.
 * Two threads that evoke callbacks of one ambassador at once take turns: the second waits for the first to
   return, even with a minimum time of zero.

@@ -225,7 +225,7 @@ final class CallbackDispatcher {
                      label = r.string();
                      break;
                   case 2:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   default:
                      r.skip();
@@ -558,7 +558,7 @@ final class CallbackDispatcher {
                      optionalSentRegions = Codec.conveyedRegions(r.message());
                      break;
                   case 7:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   case 8:
                      sentOrderType = Enums.orderType(r.int32());
@@ -645,7 +645,7 @@ final class CallbackDispatcher {
                      optionalSentRegions = Codec.conveyedRegions(r.message());
                      break;
                   case 7:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   case 8:
                      sentOrderType = Enums.orderType(r.int32());
@@ -732,7 +732,7 @@ final class CallbackDispatcher {
                      producingFederate = new Handles.Federate(Codec.data(r.message()));
                      break;
                   case 7:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   case 8:
                      sentOrderType = Enums.orderType(r.int32());
@@ -794,7 +794,7 @@ final class CallbackDispatcher {
                      producingFederate = new Handles.Federate(Codec.data(r.message()));
                      break;
                   case 4:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   case 5:
                      sentOrderType = Enums.orderType(r.int32());
@@ -1205,7 +1205,7 @@ final class CallbackDispatcher {
             for (int field; (field = r.next()) != 0; ) {
                switch (field) {
                   case 1:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   default:
                      r.skip();
@@ -1219,7 +1219,7 @@ final class CallbackDispatcher {
             for (int field; (field = r.next()) != 0; ) {
                switch (field) {
                   case 1:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   default:
                      r.skip();
@@ -1234,10 +1234,10 @@ final class CallbackDispatcher {
             for (int field; (field = r.next()) != 0; ) {
                switch (field) {
                   case 1:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   case 2:
-                     optimisticTime = ambassador.time(Codec.data(r.message()));
+                     optimisticTime = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   default:
                      r.skip();
@@ -1251,7 +1251,7 @@ final class CallbackDispatcher {
             for (int field; (field = r.next()) != 0; ) {
                switch (field) {
                   case 1:
-                     time = ambassador.time(Codec.data(r.message()));
+                     time = ambassador.callbackTime(Codec.data(r.message()));
                      break;
                   default:
                      r.skip();

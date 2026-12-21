@@ -37,7 +37,9 @@ final class Native {
 
    /**
     * Connect (4.2). {@code sink} receives the callbacks of the connection through its method
-    * {@code String deliver(long connection, byte[] callbackRequest)}; it is held weakly.
+    * {@code String deliver(long connection, byte[] callbackRequest, String timeImplementation)}, the last
+    * argument naming the logical time implementation the times of the callback are in (null before the first
+    * Join of the connection); it is held weakly.
     *
     * @param configuration a serialized {@code RtiConfiguration}, or null
     * @param credentials a serialized {@code Credentials}, or null
@@ -56,7 +58,8 @@ final class Native {
    static native void closeAll();
 
    /**
-    * Join Federation Execution (4.11).
+    * Join Federation Execution (4.11), whatever the logical time implementation of the federation execution:
+    * the caller finds a factory for it, or resigns.
     *
     * @param federateName the federate name, or null
     * @param modules a serialized {@code FomModuleSet}, or null

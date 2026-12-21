@@ -6,7 +6,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- Logical time implementations of the federate (IEEE Std 1516.1-2025, 4.1.5): Join takes a federation
+  execution whose implementation is neither `HLAinteger64Time` nor `HLAfloat64Time` when the class path has
+  a `LogicalTimeFactory` of that name (a service found by `LogicalTimeFactoryFactory`); its times are sent
+  as the factory encodes them and decoded with it. Without one, Join resigns and raises
+  `CouldNotCreateLogicalTimeFactory`, as before. Needs `microrti-client` 0.7.2 (`RtiAmbassador::join_raw`).
+
 ### Changed
+
+- The logical times of a callback are decoded with the implementation the Rust client names with that
+  callback (`RtiAmbassador::callback_time_implementation_name`), the one of the Join it belongs to. The
+  callbacks no longer wait for the Java side of a Join in progress to know that implementation.
 
 - A tag `vX.Y.Z` publishes the version on Maven Central without a person: the release workflow sends the
   tried and signed files to the Central Portal, which publishes them once validated (`docs/RELEASING.md`).

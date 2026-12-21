@@ -34,6 +34,14 @@ final class MockRti {
 
    /** Joins a federation execution whose logical time implementation has this name. */
    MockRti join(String timeName) throws RTIexception {
+      pushJoinReply(timeName);
+      rti.joinFederationExecution("Mock", "test", "Scripted");
+      takeRequests();
+      return this;
+   }
+
+   /** Scripts the answer to the next Join: joined to a federation execution using this time implementation. */
+   void pushJoinReply(String timeName) {
       ProtoWriter w = new ProtoWriter(64);
       int response = w.begin(ProtoFiles.alternative("CallResponse", "JoinFederationExecutionWithNameResponse"));
       int result = w.begin(1);
@@ -42,9 +50,6 @@ final class MockRti {
       w.end(result);
       w.end(response);
       Native.mockPushReply(rti.handle, w.toByteArray());
-      rti.joinFederationExecution("Mock", "test", "Scripted");
-      takeRequests();
-      return this;
    }
 
    void pushException(String name, String details) {

@@ -14,7 +14,7 @@ use microrti_client::proto::{CallRequest, CallResponse, CallbackRequest};
 use microrti_client::testing::MockLink;
 use microrti_client::{
     CallbackModel, CallbackResult, ConfigurationResult, Credentials, FederateInternalError, FomModule,
-    JoinResult, LinkError, LinkFactory, ResignAction, RtiAmbassador, RtiConfiguration, RtiError, RtiLink,
+    LinkError, LinkFactory, RawJoinResult, ResignAction, RtiAmbassador, RtiConfiguration, RtiError, RtiLink,
     RtiResult, global_connectors,
 };
 use prost::Message;
@@ -91,7 +91,10 @@ impl Ambassador {
     }
 
     /// Connect (4.2). The callbacks of the connection go to the Java object `sink`, held weakly: its
-    /// method `deliver(long, byte[])` receives `connection` and each callback request, as the RTI sent it.
+    /// method `deliver(long, byte[], String)` receives `connection`, each callback request, as the RTI sent
+    /// it, and the name of the logical time implementation its times are in (null before the first Join of
+    /// the connection), which the client fixes for each callback: the one of the Join the callback belongs
+    /// to, also while a Join is returning and after a resignation.
     ///
     /// The client is always connected in the EVOKED callback model: callbacks are delivered inside
     /// [`Ambassador::evoke`], on the Java thread that invokes it.
@@ -102,7 +105,11 @@ impl Ambassador {
         configuration: Option<&RtiConfiguration>,
         credentials: Option<&Credentials>,
     ) -> RtiResult<ConfigurationResult> {
-        let federate = move |request: CallbackRequest| deliver(&sink, connection, &request.encode_to_vec());
+        let rti = self.rti.downgrade();
+        let federate = move |request: CallbackRequest| {
+            let time = rti.upgrade().and_then(|rti| rti.callback_time_implementation_name());
+            deliver(&sink, connection, &request.encode_to_vec(), time.as_deref())
+        };
         self.rti.connect_raw(federate, CallbackModel::Evoked, configuration, credentials)
     }
 
@@ -116,29 +123,17 @@ impl Ambassador {
         self.rti.close();
     }
 
-    /// Join Federation Execution (4.11), with the optional federate name and FOM modules.
+    /// Join Federation Execution (4.11), with the optional federate name and FOM modules. The federation
+    /// execution may use any logical time implementation: the Java side decodes the times, with a factory
+    /// of its own or one of the federate found by name, and resigns when it has none.
     pub fn join(
         &self,
         federate_name: Option<&str>,
         federate_type: &str,
         federation_name: &str,
         modules: Option<&[FomModule]>,
-    ) -> RtiResult<JoinResult> {
-        match (federate_name, modules) {
-            (None, None) => self.rti.join_federation_execution(federate_type, federation_name),
-            (None, Some(modules)) => {
-                self.rti.join_federation_execution_with_modules(federate_type, federation_name, modules)
-            }
-            (Some(name), None) => {
-                self.rti.join_federation_execution_with_name(name, federate_type, federation_name)
-            }
-            (Some(name), Some(modules)) => self.rti.join_federation_execution_with_name_and_modules(
-                name,
-                federate_type,
-                federation_name,
-                modules,
-            ),
-        }
+    ) -> RtiResult<RawJoinResult> {
+        self.rti.join_raw(federate_name, federate_type, federation_name, modules)
     }
 
     /// Resign Federation Execution (4.12).
@@ -190,20 +185,30 @@ impl Ambassador {
     }
 }
 
-/// Hands one callback request to the Java side, on the Java thread that is inside Evoke Callback, and
-/// reports what the federate ambassador did with it. No Java exception is left pending.
-fn deliver(sink: &Weak<JObject<'static>>, connection: i64, request: &[u8]) -> CallbackResult {
+/// Hands one callback request to the Java side, on the Java thread that is inside Evoke Callback, with the
+/// name of the logical time implementation of its times, and reports what the federate ambassador did with
+/// it. No Java exception is left pending.
+fn deliver(
+    sink: &Weak<JObject<'static>>,
+    connection: i64,
+    request: &[u8],
+    time: Option<&str>,
+) -> CallbackResult {
     let delivered = JavaVM::singleton().and_then(|vm| {
         vm.with_local_frame(8, |env| -> jni::errors::Result<Option<String>> {
             let Some(target) = sink.upgrade_local(env)? else {
                 return Ok(Some("the RTI ambassador of this connection is gone".to_owned()));
             };
             let bytes = env.byte_array_from_slice(request)?;
+            let time = match time {
+                Some(name) => JObject::from(JString::from_str(env, name)?),
+                None => JObject::null(),
+            };
             let failure = env.call_method(
                 &target,
                 jni_str!("deliver"),
-                jni_sig!((connection: jlong, request: jbyte[]) -> JString),
-                &[JValue::Long(connection), JValue::Object(&bytes)],
+                jni_sig!((connection: jlong, request: jbyte[], time: JString) -> JString),
+                &[JValue::Long(connection), JValue::Object(&bytes), JValue::Object(&time)],
             );
             let failure = match failure {
                 Ok(value) => value.l()?,
