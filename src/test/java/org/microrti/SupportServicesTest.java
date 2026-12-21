@@ -347,7 +347,7 @@ class SupportServicesTest {
       for (ObjectClassHandle invalid : Arrays.asList(noClass, malformed)) {
          assertThrows(InvalidObjectClassHandle.class, () -> rti.getObjectClassName(invalid));
          assertThrows(InvalidObjectClassHandle.class, () -> rti.getAttributeHandle(invalid, "Name"));
-         // The class is listed after the attribute (1.5).
+         // The class is listed after the attribute (1.6).
          assertThrows(InvalidObjectClassHandle.class, () -> rti.getAttributeName(invalid, noAttribute));
          assertThrows(InvalidObjectClassHandle.class, () -> rti.getAttributeName(invalid, fleet.load));
          assertThrows(InvalidObjectClassHandle.class, () -> rti.getAvailableDimensionsForObjectClass(invalid));
@@ -454,7 +454,7 @@ class SupportServicesTest {
       assertThrows(ObjectInstanceNotKnown.class, () -> b.getUpdateRateValueForAttribute(never, fleet.position));
       assertThrows(ObjectInstanceNotKnown.class,
          () -> stranger.rti.getUpdateRateValueForAttribute(car, fleet.position));
-      // An attribute that is in no class is listed after the instance (1.5).
+      // An attribute that is in no class is listed after the instance (1.6).
       AttributeHandle noAttribute = a.getAttributeHandleFactory()
          .decode(never(encoded(fleet.load::encodedLength, fleet.load::encode)), 0);
       assertThrows(AttributeNotDefined.class, () -> b.getUpdateRateValueForAttribute(never, noAttribute));
@@ -492,7 +492,7 @@ class SupportServicesTest {
       for (InteractionClassHandle invalid : Arrays.asList(noClass, malformed)) {
          assertThrows(InvalidInteractionClassHandle.class, () -> rti.getInteractionClassName(invalid));
          assertThrows(InvalidInteractionClassHandle.class, () -> rti.getParameterHandle(invalid, "Text"));
-         // The class is listed after the parameter (1.5).
+         // The class is listed after the parameter (1.6).
          assertThrows(InvalidInteractionClassHandle.class, () -> rti.getParameterName(invalid, noParameter));
          assertThrows(InvalidInteractionClassHandle.class, () -> rti.getParameterName(invalid, fleet.text));
          assertThrows(InvalidInteractionClassHandle.class,
@@ -581,7 +581,7 @@ class SupportServicesTest {
       assertThrows(InvalidRangeBound.class, () -> rti.setRangeBounds(region, fleet.sector, new RangeBounds(0, 101)));
       assertThrows(RegionNotCreatedByThisFederate.class,
          () -> b.rti.setRangeBounds(region, fleet.sector, new RangeBounds(1, 2)));
-      // Of several faults, the one listed last (1.5): the dimension before the creator before the region.
+      // Of several faults, the one listed last (1.6): the dimension before the creator before the region.
       assertThrows(RegionDoesNotContainSpecifiedDimension.class,
          () -> rti.setRangeBounds(region, serviceGroup, new RangeBounds(0, 1000)));
       assertThrows(RegionNotCreatedByThisFederate.class,

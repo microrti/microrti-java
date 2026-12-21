@@ -475,7 +475,7 @@ class TimeManagementTest {
       for (Advance advance : Advance.values()) {
          assertThrows(RequestForTimeConstrainedPending.class, () -> advance.request(ahead.rti, axis.time(11)),
             advance.name());
-         // With a time that has passed as well: the pending request is listed after it (1.5).
+         // With a time that has passed as well: the pending request is listed after it (1.6).
          assertThrows(RequestForTimeConstrainedPending.class, () -> advance.request(ahead.rti, axis.time(9)),
             advance.name());
       }
@@ -484,7 +484,7 @@ class TimeManagementTest {
       assertEquals(lines("constrained @10"), ahead.lines());
       assertThrows(TimeConstrainedAlreadyEnabled.class, ahead::constrain);
       // Time-constrained and in the Time Advancing state: it cannot become time-regulating (8.2). Asking
-      // to become time-constrained again is refused for what is listed last (1.5): it already is.
+      // to become time-constrained again is refused for what is listed last (1.6): it already is.
       ahead.tar(30);
       assertEquals(NOTHING, ahead.lines());
       assertThrows(InTimeAdvancingState.class, () -> ahead.regulate(1));
@@ -940,7 +940,7 @@ class TimeManagementTest {
       }
       a.tar(5);
       assertEquals(NOTHING, a.lines());
-      // Of the exceptions that apply, the one listed last is raised (1.5, 8.20.5).
+      // Of the exceptions that apply, the one listed last is raised (1.6, 8.20.5).
       assertThrows(InTimeAdvancingState.class, () -> a.rti.modifyLookahead(axis.interval(1)));
       assertThrows(InTimeAdvancingState.class, () -> a.rti.modifyLookahead(axis.interval(-1)));
       assertThrows(TimeRegulationIsNotEnabled.class, () -> plain.rti.modifyLookahead(axis.interval(1)));
@@ -1012,7 +1012,7 @@ class TimeManagementTest {
       sender.tar(30);
       queued.tar(25);
       assertEquals(lines("receive edge @21 TSO>TSO", "grant @25"), queued.lines());
-      // Not time-regulating any more: refused whatever the designator (listed last, 1.5).
+      // Not time-regulating any more: refused whatever the designator (listed last, 1.6).
       sender.rti.disableTimeRegulation();
       assertThrows(TimeRegulationIsNotEnabled.class, () -> sender.rti.retract(edge));
       assertThrows(TimeRegulationIsNotEnabled.class, () -> sender.rti.retract(forged));
@@ -1040,7 +1040,7 @@ class TimeManagementTest {
       assertEquals(lines("discover", "discover"), queue.lines());
 
       // 8.24: an instance the federate does not know, attributes it does not own, attributes the class of
-      // the instance does not have (listed last of the three, 1.5).
+      // the instance does not have (listed last of the three, 1.6).
       AttributeHandleSet load = fleet.attributes(fleet.load);
       assertThrows(ObjectInstanceNotKnown.class,
          () -> stranger.rti.changeAttributeOrderType(car, position, OrderType.RECEIVE));
@@ -1113,7 +1113,7 @@ class TimeManagementTest {
       advancing.constrain();
       advancing.tar(5);
       assertEquals(lines("constrained @0"), advancing.lines());
-      // 1.5: of the exceptions that apply, the one listed last is raised. InvalidLogicalTime and
+      // 1.6: of the exceptions that apply, the one listed last is raised. InvalidLogicalTime and
       // InvalidLookahead come before the state of the federate in every signature of the clause.
       assertThrows(InTimeAdvancingState.class, () -> advancing.rti.timeAdvanceRequest(null));
       assertThrows(InTimeAdvancingState.class, () -> advancing.rti.nextMessageRequest(axis.other().time(9)));
