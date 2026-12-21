@@ -54,8 +54,10 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   Callbacks, Enable and Disable Callbacks go through its typed methods; do not rebuild its state machine in
   Java. Every other service is a `CallRequest` exchanged by the raw call of the Rust client
   (`RtiAmbassador::call_raw`); callbacks arrive as the `CallbackRequest` messages the RTI sent
-  (`RtiAmbassador::connect_raw`). Whether a thread is delivering a callback is the Rust client's to say
-  (`Native.withinCallback`).
+  (`RtiAmbassador::connect_raw`), each with the name of the logical time implementation of its times
+  (`RtiAmbassador::callback_time_implementation_name`), which Java decodes them with. Join goes through
+  `RtiAmbassador::join_raw`, which accepts any implementation: Java finds the factory, or resigns. Whether a
+  thread is delivering a callback is the Rust client's to say (`Native.withinCallback`).
 * **The native library holds no strong reference to a Java object.** The receiver of the callbacks is a
   weak reference: an ambassador nobody can reach is released by its `Cleaner`.
 * **The conformance page follows the code.** `docs/CONFORMANCE.md` gives each choice made where the
@@ -90,7 +92,7 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
 
 | Tests | What they drive |
 | --- | --- |
-| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest`, `ContainersTest`, `JoinTimeFactoryTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI |
+| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest`, `ContainersTest`, `JoinTimeFactoryTest`, `FederateTimeFactoryTest`, `FederateTimeLookupTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI (the last two an RTI whose federation execution uses a time implementation of the federate, `testing/TickTimes`, `testing/SubclassTimes`) |
 | `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest`, `PrecedenceTest`, `LifecycleTest` | federates of one process on an embedded RTI |
 | `internal/ReleaseTest`, `ReachabilityTest`, `ShutdownTest` | release by the `Cleaner`, released numbers, an ambassador kept while a service runs, the exit of the virtual machine (in a child process) |
 | `NetworkTest`, `ExamplesTest` | the real `microrti` server on every transport, the examples, the `chat` federate written in Rust |

@@ -14,9 +14,23 @@ All notable changes to this project are documented in this file. The format is b
   its Java API leave room, each with its clause, its reason and the test that proves it, its known
   deviations and the inconsistencies of the Java API noticed on the way. A test fails when the page cites a
   test that no longer exists.
+- Logical time implementations of the federate (IEEE Std 1516.1-2025, 4.1.5): Join takes a federation
+  execution whose implementation is neither `HLAinteger64Time` nor `HLAfloat64Time` when the class path has
+  a `LogicalTimeFactory` of that name (a service of the context class loader; an entry that cannot be
+  loaded is passed over), found once per name; its times are sent as the factory encodes them, a value of
+  `HLAinteger64Time` or `HLAfloat64Time` is not, and they are decoded with it. Without one, Join resigns
+  and raises `CouldNotCreateLogicalTimeFactory`, as before, with the failure of the lookup as its cause.
+  Needs `microrti-client` 0.7.2 (`RtiAmbassador::join_raw`).
 
 ### Changed
 
+- The logical times of a callback are decoded with the implementation the Rust client names with that
+  callback (`RtiAmbassador::callback_time_implementation_name`): the one of the membership current when the
+  callback was received, also after a resignation and when the federate has joined again since; a callback
+  received during a Join belongs to that Join. The callbacks no longer wait for the Java side of a Join in
+  progress to know that implementation.
+- A Join result with the empty logical time implementation name, which the Federate Protocol does not
+  allow, is `HLAfloat64Time` of this library (the default of 4.5.1 d).
 - A tag `vX.Y.Z` publishes the version on Maven Central without a person: the release workflow sends the
   tried and signed files to the Central Portal, which publishes them once validated (`docs/RELEASING.md`).
 - The release workflow runs the test suite on the two libraries for musl too, in Alpine Linux containers;

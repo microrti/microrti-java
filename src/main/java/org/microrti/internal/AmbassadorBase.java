@@ -66,10 +66,13 @@ import hla.rti1516_2025.time.HLAinteger64Time;
 import hla.rti1516_2025.time.HLAinteger64TimeFactory;
 import hla.rti1516_2025.time.LogicalTime;
 import hla.rti1516_2025.time.LogicalTimeFactory;
+import hla.rti1516_2025.time.LogicalTimeFactoryFactory;
 import hla.rti1516_2025.time.LogicalTimeInterval;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
+import java.util.Iterator;
 import java.util.Objects;
+import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -149,25 +152,20 @@ abstract class AmbassadorBase implements AutoCloseable {
    private volatile Connection deliveringConnection;
 
    /**
-    * The logical time implementation of the latest join. It outlives a resignation: callbacks sent before
-    * it may still be queued.
+    * The logical time implementation of the latest join, which {@link #getTimeFactory} returns and the
+    * services encode and decode their times with.
     */
    private volatile LogicalTimeFactory<?, ?> timeFactory;
 
-   /** Guards {@link #joining}. */
-   private final Object joinMonitor = new Object();
-
    /**
-    * How many Join Federation Execution invocations have not yet set {@link #timeFactory}. The native library
-    * delivers the callbacks it receives during a Join once that Join has its outcome there, as the messages
-    * the RTI sent; their logical times are decoded here, with the implementation of that Join, which the
-    * native library does not tell with the callback. A logical time of such a callback waits here until this
-    * side knows that implementation as well.
+    * The logical time implementation of the callback in progress, which its times are decoded with: the one
+    * the native library names with the callback, that of the Join the callback belongs to (also while that
+    * Join is returning here, and after a resignation). Read and written only by the thread delivering it.
     */
-   private int joining;
+   private LogicalTimeFactory<?, ?> callbackTimeFactory;
 
-   /** The longest a logical time of a callback waits for a Join in progress, as the native library waits. */
-   private static final long JOIN_WAIT_MILLIS = 5000;
+   /** The logical time factories found for this ambassador, by the name the RTI gave. */
+   private final ConcurrentHashMap<String, LogicalTimeFactory<?, ?>> factories = new ConcurrentHashMap<>();
 
    private final Handles.AttributeFactory attributeHandles = new Handles.AttributeFactory(this);
    private final Handles.DimensionFactory dimensionHandles = new Handles.DimensionFactory(this);
@@ -446,21 +444,73 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    private static final Float64TimeFactory FLOAT64_TIMES = new Float64TimeFactory();
 
+   /** The most service entries a lookup passes over because they cannot be loaded. */
+   private static final int MOST_BROKEN_ENTRIES = 64;
+
+   /** A logical time factory looked up by name: the factory, or null with the first failure met, if any. */
+   private static final class Lookup {
+      final LogicalTimeFactory<?, ?> factory;
+      final Throwable failure;
+
+      Lookup(LogicalTimeFactory<?, ?> factory, Throwable failure) {
+         this.factory = factory;
+         this.failure = failure;
+      }
+   }
+
    /**
-    * The factory of this library for the logical time implementation of a federation execution, or null for
-    * one it does not have. Not looked up as a service: another library on the class path may register a
-    * factory under the same name, and its times would neither be those the native library encodes nor be
-    * refused by it.
+    * The factory for the logical time implementation of a federation execution. The two standard
+    * implementations are those of this library, not looked up as a service: another library on the class
+    * path may register a factory under the same name, and its times would neither be those the native
+    * library encodes nor be refused by it. The empty name, which the Federate Protocol does not allow in the
+    * result of Join (12.13.3.3 b of IEEE Std 1516.1-2025), is the default of 4.5.1 d, {@code HLAfloat64Time},
+    * as {@link LogicalTimeFactoryFactory} reads it. Any other implementation is the federate's own (4.1.5):
+    * its factory is the {@link ServiceLoader} service of the context class loader of the calling thread whose
+    * name it is, as {@link LogicalTimeFactoryFactory} finds it, except that an entry that cannot be loaded or
+    * named is passed over instead of ending the lookup. Its times travel as the bytes it encodes.
     */
-   private static LogicalTimeFactory<?, ?> timeFactoryNamed(String name) {
+   @SuppressWarnings("rawtypes")
+   private static Lookup lookUp(String name) {
       switch (name) {
          case HLAinteger64TimeFactory.NAME:
-            return INTEGER64_TIMES;
+            return new Lookup(INTEGER64_TIMES, null);
+         case "":
          case HLAfloat64TimeFactory.NAME:
-            return FLOAT64_TIMES;
+            return new Lookup(FLOAT64_TIMES, null);
          default:
-            return null;
+            break;
       }
+      Throwable failure = null;
+      try {
+         Iterator<LogicalTimeFactory> providers = ServiceLoader.load(LogicalTimeFactory.class).iterator();
+         for (int broken = 0; broken < MOST_BROKEN_ENTRIES; ) {
+            try {
+               if (!providers.hasNext()) {
+                  break;
+               }
+               LogicalTimeFactory<?, ?> factory = providers.next();
+               if (name.equals(factory.getName())) {
+                  return new Lookup(factory, null);
+               }
+            } catch (VirtualMachineError e) {
+               throw e;
+            } catch (Throwable e) {
+               // An entry whose class is missing or cannot be linked, a provider that fails: the next one.
+               LOG.log(System.Logger.Level.WARNING, "a logical time factory of the class path is passed over", e);
+               if (failure == null) {
+                  failure = e;
+               }
+               broken++;
+            }
+         }
+      } catch (VirtualMachineError e) {
+         throw e;
+      } catch (Throwable e) {
+         if (failure == null) {
+            failure = e;
+         }
+      }
+      return new Lookup(null, failure);
    }
 
    /**
@@ -475,19 +525,20 @@ abstract class AmbassadorBase implements AutoCloseable {
    /**
     * The encoded form of a timestamp. One that is missing, of another time implementation than the
     * federation's, or that cannot be encoded is sent as {@link #NOT_A_TIME}: the time of another
-    * implementation may have the length of a time of this one, and its bytes would be read as one.
+    * implementation may have the length of a time of this one, and its bytes would be read as one. With an
+    * implementation of the federate's own, whose classes the library does not know, that is a value of
+    * {@code HLAinteger64Time} or {@code HLAfloat64Time}; any other is the federate's to encode.
     */
    final byte[] timeBytes(LogicalTime<?, ?> time) {
       if (time == null) {
          return NOT_A_TIME;
       }
       LogicalTimeFactory<?, ?> factory = timeFactory;
-      if (factory != null) {
-         String name = factory.getName();
-         if (("HLAinteger64Time".equals(name) && !(time instanceof HLAinteger64Time))
-            || ("HLAfloat64Time".equals(name) && !(time instanceof HLAfloat64Time))) {
-            return NOT_A_TIME;
-         }
+      boolean standard = time instanceof HLAinteger64Time || time instanceof HLAfloat64Time;
+      if ((factory == INTEGER64_TIMES && !(time instanceof HLAinteger64Time))
+         || (factory == FLOAT64_TIMES && !(time instanceof HLAfloat64Time))
+         || (factory != null && factory != INTEGER64_TIMES && factory != FLOAT64_TIMES && standard)) {
+         return NOT_A_TIME;
       }
       try {
          byte[] encoded = new byte[time.encodedLength()];
@@ -504,12 +555,11 @@ abstract class AmbassadorBase implements AutoCloseable {
          return NOT_A_TIME;
       }
       LogicalTimeFactory<?, ?> factory = timeFactory;
-      if (factory != null) {
-         String name = factory.getName();
-         if (("HLAinteger64Time".equals(name) && !(interval instanceof HLAinteger64Interval))
-            || ("HLAfloat64Time".equals(name) && !(interval instanceof HLAfloat64Interval))) {
-            return NOT_A_TIME;
-         }
+      boolean standard = interval instanceof HLAinteger64Interval || interval instanceof HLAfloat64Interval;
+      if ((factory == INTEGER64_TIMES && !(interval instanceof HLAinteger64Interval))
+         || (factory == FLOAT64_TIMES && !(interval instanceof HLAfloat64Interval))
+         || (factory != null && factory != INTEGER64_TIMES && factory != FLOAT64_TIMES && standard)) {
+         return NOT_A_TIME;
       }
       try {
          byte[] encoded = new byte[interval.encodedLength()];
@@ -520,29 +570,18 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
    }
 
-   /** Waits, bounded, until no Join in progress has still to set the logical time implementation. */
-   private void awaitJoin() {
-      synchronized (joinMonitor) {
-         long deadline = System.nanoTime() + JOIN_WAIT_MILLIS * 1_000_000;
-         while (joining > 0) {
-            long left = (deadline - System.nanoTime()) / 1_000_000;
-            if (left <= 0) {
-               return;
-            }
-            try {
-               joinMonitor.wait(left);
-            } catch (InterruptedException e) {
-               Thread.currentThread().interrupt();
-               return;
-            }
-         }
-      }
-   }
-
    /** The logical time with this encoded form, in the time implementation of the federation execution. */
    final LogicalTime<?, ?> time(byte[] encoded) throws WireException {
-      awaitJoin();
-      LogicalTimeFactory<?, ?> factory = timeFactory;
+      return decodeTime(timeFactory, encoded);
+   }
+
+   /** The logical time with this encoded form, in the time implementation of the callback in progress. */
+   final LogicalTime<?, ?> callbackTime(byte[] encoded) throws WireException {
+      return decodeTime(callbackTimeFactory, encoded);
+   }
+
+   private static LogicalTime<?, ?> decodeTime(LogicalTimeFactory<?, ?> factory, byte[] encoded)
+      throws WireException {
       if (factory == null) {
          throw new WireException("a logical time without a joined federation execution");
       }
@@ -553,9 +592,27 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
    }
 
+   /**
+    * The factory of the logical time implementation the native library names with a callback, or null
+    * without one: the one a Join of this ambassador found for that name, or found now (a callback delivered
+    * while the Java side of its Join has not found it yet).
+    */
+   private LogicalTimeFactory<?, ?> factoryOfCallback(String name) {
+      if (name == null) {
+         return null;
+      }
+      LogicalTimeFactory<?, ?> factory = factories.get(name);
+      if (factory == null) {
+         factory = lookUp(name).factory;
+         if (factory != null) {
+            factories.putIfAbsent(name, factory);
+         }
+      }
+      return factory;
+   }
+
    /** The interval with this encoded form, in the time implementation of the federation execution. */
    final LogicalTimeInterval<?> interval(byte[] encoded) throws WireException {
-      awaitJoin();
       LogicalTimeFactory<?, ?> factory = timeFactory;
       if (factory == null) {
          throw new WireException("a logical time interval without a joined federation execution");
@@ -887,63 +944,52 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
       byte[] federate = null;
       String timeName = "";
-      LogicalTimeFactory<?, ?> factory;
-      synchronized (joinMonitor) {
-         joining++;
+      byte[] result;
+      try {
+         result = Native.join(handle, federateName, federateType, federationName, moduleBytes);
+      } catch (NativeException e) {
+         RTIexception exception = Exceptions.create(e.name(), e.details());
+         raise(exception, CouldNotCreateLogicalTimeFactory.class);
+         raise(exception, FederateNameAlreadyInUse.class);
+         raise(exception, FederationExecutionDoesNotExist.class);
+         raise(exception, InconsistentFOM.class);
+         raise(exception, InvalidFOM.class);
+         raise(exception, ErrorReadingFOM.class);
+         raise(exception, CouldNotOpenFOM.class);
+         raise(exception, SaveInProgress.class);
+         raise(exception, RestoreInProgress.class);
+         raise(exception, FederateAlreadyExecutionMember.class);
+         raise(exception, Unauthorized.class);
+         raise(exception, NotConnected.class);
+         raise(exception, CallNotAllowedFromWithinCallback.class);
+         throw unexpected(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
       try {
-         byte[] result;
-         try {
-            result = Native.join(handle, federateName, federateType, federationName, moduleBytes);
-         } catch (NativeException e) {
-            RTIexception exception = Exceptions.create(e.name(), e.details());
-            raise(exception, CouldNotCreateLogicalTimeFactory.class);
-            raise(exception, FederateNameAlreadyInUse.class);
-            raise(exception, FederationExecutionDoesNotExist.class);
-            raise(exception, InconsistentFOM.class);
-            raise(exception, InvalidFOM.class);
-            raise(exception, ErrorReadingFOM.class);
-            raise(exception, CouldNotOpenFOM.class);
-            raise(exception, SaveInProgress.class);
-            raise(exception, RestoreInProgress.class);
-            raise(exception, FederateAlreadyExecutionMember.class);
-            raise(exception, Unauthorized.class);
-            raise(exception, NotConnected.class);
-            raise(exception, CallNotAllowedFromWithinCallback.class);
-            throw unexpected(e);
-         } finally {
-            Reference.reachabilityFence(this);
-         }
-         try {
-            ProtoReader r = new ProtoReader(result);
-            for (int field; (field = r.next()) != 0; ) {
-               if (field == 1) {
-                  federate = Codec.data(r.message());
-               } else if (field == 2) {
-                  timeName = r.string();
-               } else {
-                  r.skip();
-               }
+         ProtoReader r = new ProtoReader(result);
+         for (int field; (field = r.next()) != 0; ) {
+            if (field == 1) {
+               federate = Codec.data(r.message());
+            } else if (field == 2) {
+               timeName = r.string();
+            } else {
+               r.skip();
             }
-            if (federate == null) {
-               throw new WireException("a join result without a federate handle");
-            }
-         } catch (WireException e) {
-            throw malformed(e);
          }
-         factory = timeFactoryNamed(timeName);
-         if (factory != null) {
-            timeFactory = factory;
+         if (federate == null) {
+            throw new WireException("a join result without a federate handle");
          }
-      } finally {
-         synchronized (joinMonitor) {
-            joining--;
-            joinMonitor.notifyAll();
-         }
+      } catch (WireException e) {
+         throw malformed(e);
       }
+      // The native library joins a federation execution of any logical time implementation (4.1.5), and
+      // names with each callback the implementation its times are in: a callback delivered before this
+      // assignment finds the factory by that name itself.
+      Lookup lookup = lookUp(timeName);
+      LogicalTimeFactory<?, ?> factory = lookup.factory;
       if (factory == null) {
-         // The RTI considers the federate joined, but this ambassador cannot serve it: undo the join. The
-         // native library refuses such a join already; this is in case it accepts more one day.
+         // The RTI considers the federate joined, but this ambassador cannot serve it: undo the join.
          try {
             Native.resign(handle, Enums.resignAction(ResignAction.NO_ACTION));
          } catch (NativeException e) {
@@ -952,8 +998,11 @@ abstract class AmbassadorBase implements AutoCloseable {
             Reference.reachabilityFence(this);
          }
          throw new CouldNotCreateLogicalTimeFactory("the federation execution uses the logical time implementation "
-            + timeName + ", which this library does not have");
+            + timeName + ", for which neither this library nor the class path has a LogicalTimeFactory",
+            lookup.failure);
       }
+      factories.put(timeName, factory);
+      timeFactory = factory;
       return new Handles.Federate(federate);
    }
 
@@ -1105,12 +1154,13 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    /**
     * Called by the native library, inside Evoke Callback or Evoke Multiple Callbacks, with one callback
-    * request of the connection {@code connectionId}.
+    * request of the connection {@code connectionId} and the name of the logical time implementation its times
+    * are in (null before the first Join of the connection).
     *
     * @return null when the federate ambassador returned, else the description of its failure, which the
     *         RTI is told as {@code FederateInternalError}. Nothing is ever thrown into the native library.
     */
-   final String deliver(long connectionId, byte[] request) {
+   final String deliver(long connectionId, byte[] request, String timeName) {
       Connection connection = connections.get(connectionId);
       if (connection == null) {
          return "the connection of this callback has ended";
@@ -1118,6 +1168,7 @@ abstract class AmbassadorBase implements AutoCloseable {
       boolean lost = false;
       deliveringConnection = connection;
       try {
+         callbackTimeFactory = factoryOfCallback(timeName);
          ProtoReader reader = new ProtoReader(request);
          int field = reader.next();
          if (field == 0) {
@@ -1134,6 +1185,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          return e.toString();
       } finally {
          deliveringConnection = null;
+         callbackTimeFactory = null;
          if (lost) {
             // The connection is over, whether the RTI or the library reported it (4.4).
             end(connection);

@@ -516,7 +516,7 @@ def callback_field(java_type, proto_type, repeated, name):
         # No value (12.10): the RTI conveys no regions.
         return "RegionHandleSet %s = null;" % name, "Codec.conveyedRegions(r.message())"
     if (java_type, proto_type) == ("LogicalTime<?, ?>", "LogicalTime"):
-        return "LogicalTime<?, ?> %s = null;" % name, "ambassador.time(Codec.data(r.message()))"
+        return "LogicalTime<?, ?> %s = null;" % name, "ambassador.callbackTime(Codec.data(r.message()))"
     if java_type == proto_type and java_type in ENUMS:
         return ("%s %s = Enums.%s(0);" % (java_type, name, low(java_type)),
                 "Enums.%s(r.int32())" % low(java_type))  # fmt: skip
