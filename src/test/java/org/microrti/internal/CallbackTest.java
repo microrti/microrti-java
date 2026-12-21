@@ -350,13 +350,14 @@ class CallbackTest {
          } else {
             awaitCount(mock.recorder, 1);
          }
-         mock.recorder.hook(null);
-         // The callback has returned once its response is there.
+         // The callback has returned once its response is there. The recorder notes a callback before it runs
+         // the hook: the hook is removed only after the callback has returned.
          long deadline = System.nanoTime() + WAIT * 1_000_000;
          while (mock.callbackResponses().isEmpty()) {
             assertTrue(System.nanoTime() < deadline);
             Thread.sleep(5);
          }
+         mock.recorder.hook(null);
          assertEquals(Collections.emptyList(), unexpected, model.toString());
          assertEquals(Arrays.asList("connect", "disconnect", "join", "join with modules", "resign", "evoke",
             "evoke multiple"), refused, model.toString());
