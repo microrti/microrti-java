@@ -22,6 +22,11 @@ public enum TimeAxis {
       public LogicalTimeInterval<?> interval(long value) {
          return Times.floatInterval(value);
       }
+
+      @Override
+      public LogicalTime<?, ?> next(long value) {
+         return Times.floatTime(Math.nextUp((double) value));
+      }
    },
    INTEGER64("HLAinteger64Time") {
       @Override
@@ -32,6 +37,11 @@ public enum TimeAxis {
       @Override
       public LogicalTimeInterval<?> interval(long value) {
          return Times.integerInterval(value);
+      }
+
+      @Override
+      public LogicalTime<?, ?> next(long value) {
+         return Times.integerTime(value + 1);
       }
    };
 
@@ -47,6 +57,12 @@ public enum TimeAxis {
 
    /** The interval with this value, in this representation. */
    public abstract LogicalTimeInterval<?> interval(long value);
+
+   /**
+    * The smallest logical time beyond this value: the value plus the epsilon of the representation (12.4,
+    * Table 21), which is the next whole number or the next floating-point number.
+    */
+   public abstract LogicalTime<?, ?> next(long value);
 
    /** The other representation: its times are not logical times of a federation execution with this one. */
    public TimeAxis other() {
