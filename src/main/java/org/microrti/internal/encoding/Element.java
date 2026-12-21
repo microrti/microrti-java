@@ -36,13 +36,37 @@ abstract class Element<S extends DataElement> implements DataElement {
       return (S) this;
    }
 
+   /** Pads up to the octet boundary and writes the encoding: what a constructed element does with a part. */
+   final void place(ByteWrapper wrapper) {
+      Wire.pad(wrapper, getOctetBoundary());
+      write(wrapper);
+   }
+
+   /** Skips the padding up to the octet boundary and reads the encoding. */
+   final void take(ByteWrapper wrapper) throws DecoderException {
+      Wire.skip(wrapper, getOctetBoundary());
+      read(wrapper);
+   }
+
+   /**
+    * {@inheritDoc}
+    *
+    * <p>Either the whole encoding is written, padding in front of it included, or nothing is: an element
+    * that cannot be encoded, or a wrapper too short for it, leaves the wrapper as it was.
+    */
    @Override
    public final void encode(ByteWrapper byteWrapper) {
       if (byteWrapper == null) {
          throw new EncoderException("no ByteWrapper to encode into");
       }
-      Wire.pad(byteWrapper, getOctetBoundary());
-      write(byteWrapper);
+      int offset = Wire.offset(byteWrapper);
+      // Fails here if a part cannot be encoded, before anything is written.
+      long length = end(offset) - offset;
+      if (length > byteWrapper.remaining()) {
+         throw new EncoderException("the ByteWrapper is too short: " + length + " octet(s) to write at offset "
+            + offset + ", room for " + byteWrapper.remaining());
+      }
+      place(byteWrapper);
    }
 
    /**
@@ -53,7 +77,7 @@ abstract class Element<S extends DataElement> implements DataElement {
    @Override
    public final ByteWrapper encode() {
       ByteWrapper wrapper = new ByteWrapper(getEncodedLength());
-      encode(wrapper);
+      place(wrapper);
       wrapper.reset();
       return wrapper;
    }
@@ -74,8 +98,7 @@ abstract class Element<S extends DataElement> implements DataElement {
       if (byteWrapper == null) {
          throw new DecoderException("no ByteWrapper to decode from");
       }
-      Wire.skip(byteWrapper, getOctetBoundary());
-      read(byteWrapper);
+      take(byteWrapper);
       return self();
    }
 

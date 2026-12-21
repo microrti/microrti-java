@@ -174,7 +174,7 @@ final class Wire {
    /** Encodes a member of a constructed element at its octet boundary. */
    static void encode(DataElement member, ByteWrapper wrapper) {
       if (member instanceof Element) {
-         member.encode(wrapper);
+         ((Element<?>) member).place(wrapper);
          return;
       }
       // An element of another implementation: aligned here in case it does not align itself, and a wrapper
@@ -190,7 +190,7 @@ final class Wire {
    /** Decodes a member of a constructed element at its octet boundary. */
    static void decode(DataElement member, ByteWrapper wrapper) throws DecoderException {
       if (member instanceof Element) {
-         member.decode(wrapper);
+         ((Element<?>) member).take(wrapper);
          return;
       }
       skip(wrapper, member.getOctetBoundary());
