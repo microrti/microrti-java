@@ -70,6 +70,7 @@ import hla.rti1516_2025.time.LogicalTimeInterval;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -109,6 +110,23 @@ abstract class AmbassadorBase implements AutoCloseable {
    private static final AtomicLong CONNECTIONS = new AtomicLong();
 
    private static final AtomicBoolean HOOK = new AtomicBoolean();
+
+   /**
+    * System property: {@code false} registers no shutdown hook; the connections then end with the process.
+    * Read when the first RTI ambassador is made.
+    */
+   static final String EXIT_CLOSE = "org.microrti.exit.close";
+
+   /**
+    * System property: how long, in milliseconds, the shutdown hook waits for the connections to end before it
+    * closes those still open. Read when the virtual machine stops.
+    */
+   static final String EXIT_GRACE = "org.microrti.exit.grace";
+
+   private static final long DEFAULT_EXIT_GRACE_MILLIS = 2000;
+
+   /** The numbers of the native ambassadors not released yet, for the shutdown hook to look at. */
+   private static final Set<Long> HANDLES = ConcurrentHashMap.newKeySet();
 
    /** How long the thread of the HLA_IMMEDIATE model stays in the native library at a time, in seconds. */
    private static final double SLICE = 0.2;
@@ -173,6 +191,7 @@ abstract class AmbassadorBase implements AutoCloseable {
 
       @Override
       public void run() {
+         HANDLES.remove(handle);
          try {
             Native.ambassadorFree(handle);
          } catch (RuntimeException e) {
@@ -183,20 +202,45 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    AmbassadorBase(long handle) {
       this.handle = handle;
+      HANDLES.add(handle);
       CLEANER.register(this, new Release(handle));
       closeConnectionsAtExit();
    }
 
    /**
     * When the virtual machine stops, the connections still open are ended in order, so that each RTI sees
-    * its federates leave at once. The wait is bounded: a callback that never returns does not hold the
-    * exit back.
+    * its federates leave at once and resigns them with their Automatic Resign Directive (4.1.6). Without it a
+    * connection would end with the process, without the end of its session, and an RTI of the Federate
+    * Protocol would keep the session, and the federate joined, for a reconnection (12.13).
+    *
+    * <p>The shutdown hooks of the federate run at the same time as this one, and may still use their
+    * ambassadors: to resign with an action of their own, to disconnect. So the connections are closed only
+    * once a grace period has passed ({@link #EXIT_GRACE}), or as soon as none is open any more. The close
+    * itself is bounded as well: a callback that never returns does not hold the exit back.
     */
    private static void closeConnectionsAtExit() {
       if (!HOOK.compareAndSet(false, true)) {
          return;
       }
+      if ("false".equalsIgnoreCase(System.getProperty(EXIT_CLOSE, "true").trim())) {
+         return;
+      }
       Thread hook = new Thread(() -> {
+         long deadline = System.nanoTime() + exitGraceMillis() * 1_000_000;
+         while (anyConnected()) {
+            if (System.nanoTime() - deadline >= 0) {
+               break;
+            }
+            try {
+               Thread.sleep(10);
+            } catch (InterruptedException e) {
+               Thread.currentThread().interrupt();
+               break;
+            }
+         }
+         if (!anyConnected()) {
+            return;
+         }
          Thread closer = new Thread(() -> {
             try {
                Native.closeAll();
@@ -217,6 +261,33 @@ abstract class AmbassadorBase implements AutoCloseable {
       } catch (IllegalStateException | SecurityException e) {
          // The virtual machine is stopping already, or forbids hooks: the connections end with the process.
       }
+   }
+
+   private static long exitGraceMillis() {
+      String value = System.getProperty(EXIT_GRACE);
+      if (value == null) {
+         return DEFAULT_EXIT_GRACE_MILLIS;
+      }
+      try {
+         return Math.max(0, Math.min(Long.parseLong(value.trim()), Long.MAX_VALUE / 1_000_000 / 2));
+      } catch (NumberFormatException e) {
+         LOG.log(System.Logger.Level.WARNING, EXIT_GRACE + " is no number of milliseconds: " + value);
+         return DEFAULT_EXIT_GRACE_MILLIS;
+      }
+   }
+
+   /** True while an RTI ambassador of this library is connected. */
+   private static boolean anyConnected() {
+      for (long handle : HANDLES) {
+         try {
+            if (Native.state(handle) != 0) {
+               return true;
+            }
+         } catch (RuntimeException e) {
+            // Released meanwhile.
+         }
+      }
+      return false;
    }
 
    // ---- State ----

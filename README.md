@@ -135,6 +135,16 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   without Disconnect, whatever the state of the federate, and `isConnected()` tells whether there is one.
   An ambassador that is no longer reachable is closed, except while it is connected in the model
   `HLA_IMMEDIATE`: keep a reference to an ambassador for as long as its federate must stay joined.
+* **Stopping the virtual machine.** When the virtual machine stops (the end of `main` with only daemon
+  threads left, `System.exit`, Ctrl-C), the library closes the connections still open: each RTI ends the
+  session of the federate at once and resigns it with its Automatic Resign Directive (4.1.6), where an RTI
+  of the Federate Protocol would otherwise keep the session, and the federate joined, for a reconnection
+  (12.13). The library first waits up to 2 seconds for the connections to end, and stops waiting as soon as
+  none is open: a shutdown hook of the federate that resigns with the action it chooses and disconnects in
+  that time is not disturbed. `-Dorg.microrti.exit.grace=<milliseconds>` changes the wait;
+  `-Dorg.microrti.exit.close=false` (read when the first ambassador is made) registers no hook at all, which
+  also leaves the class loader of the library free in an application server. A process that is killed runs
+  no hook: its RTI keeps its sessions until they time out.
 
 ## Limits
 

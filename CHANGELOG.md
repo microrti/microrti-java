@@ -23,6 +23,9 @@ The first version, on top of the MicroRTI Rust crates 0.7.0.
   `embedded:` or by an address scheme of its own; a password, the period of its wall-clock work and the
   policy for the FOM modules named by URL (`FomUrlPolicy`).
 - `org.microrti.MicroRtiAmbassador`: `close()` and `isConnected()`, on every ambassador.
+- The connections still open when the virtual machine stops are closed, after a grace period in which the
+  shutdown hooks of the federate may still resign and disconnect (`org.microrti.exit.grace`,
+  `org.microrti.exit.close`).
 - FOM module designators: file paths, `file:` URIs and `jar:` URLs are read by the library, other URLs by
   the RTI.
 - The native library for the platform that builds, loaded from the jar; a build can take libraries built
