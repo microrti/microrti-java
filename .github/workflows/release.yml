@@ -286,16 +286,17 @@ jobs:
             image: almalinux:8
             install: dnf install --assumeyes --quiet java-11-openjdk-devel java-21-openjdk-devel
           # musl: Alpine Linux and its JDKs, first without libgcc (see .github/try-in-container.sh). The
-          # libraries for musl are tried nowhere else, so the whole test suite runs on them here too.
+          # libraries for musl are tried nowhere else, so the whole test suite runs on them here too (Python
+          # for the test that runs the generator).
           - name: alpine-x86_64
             runner: ubuntu-24.04
             image: alpine:3.25
-            install: apk add --no-cache --quiet bash openjdk11-jdk openjdk25-jdk
+            install: apk add --no-cache --quiet bash openjdk11-jdk openjdk25-jdk python3
             tests: tests
           - name: alpine-aarch64
             runner: ubuntu-24.04-arm
             image: alpine:3.25
-            install: apk add --no-cache --quiet bash openjdk11-jdk openjdk25-jdk
+            install: apk add --no-cache --quiet bash openjdk11-jdk openjdk25-jdk python3
             tests: tests
     env:
       VERSION: ${{ needs.version.outputs.version }}
