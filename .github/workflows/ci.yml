@@ -252,6 +252,7 @@ jobs:
           restore-keys: |
             interop-${{ runner.os }}-
             tests-linux-x86_64-
+      # The archive and the SHA-256 of the linux-x86_64 entry of the matrix of the job `tests`.
       - name: Fetch the MicroRTI server of the release
         env:
           ARCHIVE: microrti-x86_64-unknown-linux-gnu.tar.gz
