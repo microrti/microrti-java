@@ -70,6 +70,14 @@ release): move them to the release of the crates when it exists.
   (`manylinux_2_28`, `musllinux_1_2`), which fixes the oldest glibc and musl they need.
 * The jar holds exactly the eight libraries, and the whole test suite passes on the libraries taken out of
   it, on each of the six systems.
+* The tests that play the RTI run on those libraries too. That is why the native library keeps the
+  scripted link of the tests (`MockLink`, feature `test-util` of `microrti-client`, behind the native
+  methods `mock*` of `org.microrti.internal.Native`): through it the tests drive every service with every
+  exception of its signature, every callback, the failure of a callback reported to the RTI, a lost
+  connection. It costs 3.4 % of a library (on macOS ARM64, 0.25 MB of 7.2 MB, 70 kB of 3.1 MB
+  compressed, so about 0.5 MB of the jar) and seven package-private methods of an internal class, outside
+  the documented API. A library built apart for those tests would leave them on a library that is not
+  shipped.
 * `examples/hello/Hello.java` runs with `java -cp microrti-X.Y.Z.jar` and nothing else (no Rust, no Maven),
   on Java 11 and 25, copying the library to the directory of temporary files and to a directory whose
   name has spaces and letters outside ASCII; in containers, on the JDKs of AlmaLinux 8 (glibc 2.28) and of
