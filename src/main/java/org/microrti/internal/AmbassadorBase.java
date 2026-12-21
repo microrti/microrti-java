@@ -1023,31 +1023,55 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
    }
 
-   /** The body of the thread of a connection in the HLA_IMMEDIATE model. */
+   /**
+    * The body of the thread of a connection in the HLA_IMMEDIATE model. Whatever stops it but the end of its
+    * connection, an exception of the native library or an error of the virtual machine, ends the connection
+    * as well: nothing else would deliver its callbacks, and a federate that hears nothing is worse off than
+    * one that its RTI resigns with its Automatic Resign Directive and that meets Not Connected at its next
+    * service.
+    */
    private void deliverImmediately(Connection connection) {
-      while (true) {
-         synchronized (connection) {
-            while (connection.paused && !connection.ended) {
-               try {
-                  connection.wait();
-               } catch (InterruptedException e) {
-                  // Only the end of the connection stops this thread.
+      boolean over = false;
+      try {
+         while (true) {
+            synchronized (connection) {
+               while (connection.paused && !connection.ended) {
+                  try {
+                     connection.wait();
+                  } catch (InterruptedException e) {
+                     // Only the end of the connection stops this thread.
+                  }
+               }
+               if (connection.ended) {
+                  over = true;
+                  return;
                }
             }
-            if (connection.ended) {
-               return;
-            }
-         }
-         try {
             Native.evokeMultipleCallbacks(handle, SLICE, SLICE);
-         } catch (RuntimeException e) {
-            LOG.log(System.Logger.Level.WARNING, "the callback thread of an RTI ambassador stops", e);
-            end(connection);
-            return;
-         } finally {
-            Reference.reachabilityFence(this);
          }
+      } catch (RuntimeException | Error e) {
+         LOG.log(System.Logger.Level.WARNING, "the callback thread of an RTI ambassador stops; its connection is closed",
+            e);
+         throw e;
+      } finally {
+         if (!over) {
+            stopped(connection);
+         }
+         Reference.reachabilityFence(this);
       }
+   }
+
+   /** Ends a connection whose thread stopped; closes it in the native library unless it has ended already. */
+   private void stopped(Connection connection) {
+      boolean ended;
+      synchronized (connection) {
+         ended = connection.ended;
+      }
+      if (!ended) {
+         // Neither Close, Disconnect nor Connection Lost ended it meanwhile: it is the native connection.
+         closeNative();
+      }
+      end(connection);
    }
 
    /**
