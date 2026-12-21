@@ -143,7 +143,10 @@ jobs:
             echo "$SHA256  $ARCHIVE" | shasum --algorithm 256 --check -
           fi
           case "$ARCHIVE" in
-            *.zip) unzip -q -j "$ARCHIVE" microrti.exe ;;
+            # The bash of the Windows runners has no unzip; Windows PowerShell is always there.
+            *.zip)
+              powershell -NoProfile -Command "Expand-Archive -LiteralPath '$ARCHIVE' -DestinationPath unpacked"
+              mv unpacked/microrti.exe . ;;
             *) tar -xzf "$ARCHIVE" --strip-components 1 "${ARCHIVE%.tar.gz}/microrti" ;;
           esac
           ./microrti --version
@@ -175,6 +178,21 @@ jobs:
         with:
           distribution: ${{ matrix.jdk }}
           java-version: "11"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ matrix.name }}-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ matrix.name }}-
+      # The wrapper downloads Maven once; a download that fails for a moment is tried again.
+      - name: Fetch Maven
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --batch-mode --version; then exit 0; fi
+            sleep 20
+          done
+          exit 1
       - name: Build and test on Java 11
         run: |
           ./mvnw --batch-mode --no-transfer-progress verify
