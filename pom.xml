@@ -25,6 +25,11 @@
     <maven.compiler.release>11</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <junit.version>5.14.5</junit.version>
+    <!-- The native library: `cargo build` of native/ puts the one of this machine into the jar. To take
+         libraries built elsewhere instead (one directory <os>-<arch> per platform), give their directory:
+         -Dmicrorti.native.prebuilt=<directory>; cargo is not run then. -->
+    <microrti.cargo>cargo</microrti.cargo>
+    <microrti.native.resources>${project.build.outputDirectory}/org/microrti/native</microrti.native.resources>
   </properties>
 
   <dependencyManagement>
@@ -68,6 +73,12 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.7.0</version>
+        <configuration>
+          <systemPropertyVariables>
+            <microrti.project.version>${project.version}</microrti.project.version>
+            <microrti.project.directory>${project.basedir}</microrti.project.directory>
+          </systemPropertyVariables>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -86,4 +97,181 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- The directory and the file name of the native library of the machine that builds. -->
+    <profile>
+      <id>platform-macos-aarch64</id>
+      <activation>
+        <os>
+          <family>mac</family>
+          <arch>aarch64</arch>
+        </os>
+      </activation>
+      <properties>
+        <microrti.native.platform>macos-aarch64</microrti.native.platform>
+        <microrti.native.file>libmicrorti_java.dylib</microrti.native.file>
+      </properties>
+    </profile>
+    <profile>
+      <id>platform-macos-x86_64</id>
+      <activation>
+        <os>
+          <family>mac</family>
+          <arch>x86_64</arch>
+        </os>
+      </activation>
+      <properties>
+        <microrti.native.platform>macos-x86_64</microrti.native.platform>
+        <microrti.native.file>libmicrorti_java.dylib</microrti.native.file>
+      </properties>
+    </profile>
+    <profile>
+      <id>platform-linux-x86_64</id>
+      <activation>
+        <os>
+          <family>unix</family>
+          <name>linux</name>
+          <arch>amd64</arch>
+        </os>
+      </activation>
+      <properties>
+        <microrti.native.platform>linux-x86_64</microrti.native.platform>
+        <microrti.native.file>libmicrorti_java.so</microrti.native.file>
+      </properties>
+    </profile>
+    <profile>
+      <id>platform-linux-aarch64</id>
+      <activation>
+        <os>
+          <family>unix</family>
+          <name>linux</name>
+          <arch>aarch64</arch>
+        </os>
+      </activation>
+      <properties>
+        <microrti.native.platform>linux-aarch64</microrti.native.platform>
+        <microrti.native.file>libmicrorti_java.so</microrti.native.file>
+      </properties>
+    </profile>
+    <profile>
+      <id>platform-windows-x86_64</id>
+      <activation>
+        <os>
+          <family>windows</family>
+          <arch>amd64</arch>
+        </os>
+      </activation>
+      <properties>
+        <microrti.native.platform>windows-x86_64</microrti.native.platform>
+        <microrti.native.file>microrti_java.dll</microrti.native.file>
+      </properties>
+    </profile>
+    <profile>
+      <id>platform-windows-aarch64</id>
+      <activation>
+        <os>
+          <family>windows</family>
+          <arch>aarch64</arch>
+        </os>
+      </activation>
+      <properties>
+        <microrti.native.platform>windows-aarch64</microrti.native.platform>
+        <microrti.native.file>microrti_java.dll</microrti.native.file>
+      </properties>
+    </profile>
+    <profile>
+      <!-- Builds the native library of this machine with cargo and puts it among the classes. -->
+      <id>native-cargo</id>
+      <activation>
+        <property>
+          <name>!microrti.native.prebuilt</name>
+        </property>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>3.8.0</version>
+            <executions>
+              <execution>
+                <id>cargo-build</id>
+                <phase>generate-resources</phase>
+                <goals>
+                  <goal>exec</goal>
+                </goals>
+                <configuration>
+                  <executable>${microrti.cargo}</executable>
+                  <workingDirectory>${project.basedir}/native</workingDirectory>
+                  <arguments>
+                    <argument>build</argument>
+                    <argument>--release</argument>
+                    <argument>--locked</argument>
+                  </arguments>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-resources-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>native-library</id>
+                <phase>process-resources</phase>
+                <goals>
+                  <goal>copy-resources</goal>
+                </goals>
+                <configuration>
+                  <outputDirectory>${microrti.native.resources}/${microrti.native.platform}</outputDirectory>
+                  <resources>
+                    <resource>
+                      <directory>${project.basedir}/native/target/release</directory>
+                      <includes>
+                        <include>${microrti.native.file}</include>
+                      </includes>
+                    </resource>
+                  </resources>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <profile>
+      <!-- Takes native libraries built elsewhere: <directory>/<os>-<arch>/<file>, any number of platforms. -->
+      <id>native-prebuilt</id>
+      <activation>
+        <property>
+          <name>microrti.native.prebuilt</name>
+        </property>
+      </activation>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-resources-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>native-libraries</id>
+                <phase>process-resources</phase>
+                <goals>
+                  <goal>copy-resources</goal>
+                </goals>
+                <configuration>
+                  <outputDirectory>${microrti.native.resources}</outputDirectory>
+                  <resources>
+                    <resource>
+                      <directory>${microrti.native.prebuilt}</directory>
+                    </resource>
+                  </resources>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

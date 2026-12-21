@@ -1,0 +1,29 @@
+[package]
+name = "microrti-java"
+description = "Native library of MicroRTI for Java: the JNI bridge to the MicroRTI federate client."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+repository = "https://github.com/microrti/microrti-java"
+publish = false
+
+[lib]
+name = "microrti_java"
+crate-type = ["cdylib"]
+
+[dependencies]
+bytes = "1"
+jni = "0.22.5"
+# `test-util` gives `Callback::encode`, which turns a callback back into its Federate Protocol message.
+microrti-client = { version = "0.7.0", features = ["fedpro", "embedded", "test-util"] }
+microrti-proto = "0.7.0"
+# The version `microrti-proto` generates its messages for.
+prost = "0.14"
+
+[lints.rust]
+# The JNI exports are made by the macros of the `jni` crate; nothing here is `unsafe`.
+unsafe_code = "deny"
+
+[profile.release]
+debug = false
