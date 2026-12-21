@@ -17,6 +17,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/try-jar.sh
+      - .github/try-in-container.sh
       - pom.xml
       - native/**
       - src/main/java/org/microrti/internal/NativeLoader.java
@@ -129,6 +130,12 @@ jobs:
           mkdir -p "libraries/$PLATFORM"
           cp "native/target/release/$file" "libraries/$PLATFORM/"
           ls -l "libraries/$PLATFORM"
+          # What the library needs of the system: the newest glibc symbol, the oldest macOS.
+          case "$PLATFORM" in
+            linux-musl-*) objdump -p "libraries/$PLATFORM/$file" | grep NEEDED ;;
+            linux-*) objdump -T "libraries/$PLATFORM/$file" | grep -o 'GLIBC_[0-9.]*' | sort -u -V | tail -1 ;;
+            macos-*) otool -l "libraries/$PLATFORM/$file" | grep -A 4 LC_BUILD_VERSION ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.platform }}
@@ -278,7 +285,7 @@ jobs:
             runner: ubuntu-24.04-arm
             image: almalinux:8
             install: dnf install --assumeyes --quiet java-11-openjdk-devel java-21-openjdk-devel
-          # musl: Alpine Linux and its JDKs.
+          # musl: Alpine Linux and its JDKs, first without libgcc (see .github/try-in-container.sh).
           - name: alpine-x86_64
             runner: ubuntu-24.04
             image: alpine:3.25
@@ -299,17 +306,10 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           INSTALL: ${{ matrix.install }}
+        # A UTF-8 locale, as a user who names directories outside ASCII has.
         run: |
-          docker run --rm --volume "$PWD:/io" --workdir /io --env VERSION --env INSTALL "$IMAGE" sh -euc '
-            $INSTALL
-            tried=0
-            for home in $(find /usr/lib/jvm -mindepth 1 -maxdepth 1 -type d | sort); do
-              [ -x "$home/bin/javac" ] || continue
-              PATH="$home/bin:$PATH" bash .github/try-jar.sh "dist/microrti-$VERSION.jar"
-              tried=$((tried + 1))
-            done
-            [ "$tried" -ge 2 ] || { echo "only $tried JDK found"; exit 1; }
-          '
+          docker run --rm --volume "$PWD:/io" --workdir /io --env VERSION --env INSTALL --env LANG=C.UTF-8 \
+            "$IMAGE" sh -euc '$INSTALL && bash .github/try-in-container.sh "dist/microrti-$VERSION.jar"'
 
   rehearsal:
     name: rehearse the signed bundle
