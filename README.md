@@ -108,6 +108,9 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   connection. Callbacks of one federate never run concurrently, and a callback may invoke any service but
   the six of 12.8. An exception thrown by a callback is reported to the RTI as `FederateInternalError`
   and logged (`System.Logger` `org.microrti`); it does not stop the delivery.
+* **Null arguments.** A null user-supplied tag is the empty tag, as federates written for other libraries
+  expect; any other null argument is a `NullPointerException` that names it. Tags delivered by callbacks
+  are never null.
 * **Conveyed regions** (9.1.7) are region handles the library makes from the ranges the Federate Protocol
   carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else.
 * **Extensions.** Every ambassador is an `org.microrti.MicroRtiAmbassador`: `close()` ends the connection

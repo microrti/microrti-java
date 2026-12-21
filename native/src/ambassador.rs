@@ -15,9 +15,10 @@ use microrti_client::proto::call_request::CallRequest as Call;
 use microrti_client::proto::{CallRequest, CallResponse};
 use microrti_client::testing::MockLink;
 use microrti_client::{
-    Callback, CallbackFn, CallbackModel, CallbackResult, ConfigurationResult, ConfigurationUsage, Credentials,
-    ExceptionKind, FederateInternalError, FomModule, JoinResult, LinkCallback, LinkError, LinkFactory,
-    LinkState, ResignAction, RtiAmbassador, RtiConfiguration, RtiError, RtiLink, RtiResult, global_connectors,
+    Callback, CallbackFn, CallbackModel, CallbackResult, ConfigurationResult, ConfigurationUsage,
+    Credentials, ExceptionKind, FederateInternalError, FomModule, JoinResult, LinkCallback, LinkError,
+    LinkFactory, LinkState, ResignAction, RtiAmbassador, RtiConfiguration, RtiError, RtiLink, RtiResult,
+    global_connectors,
 };
 use prost::Message;
 
@@ -92,7 +93,11 @@ impl RtiLink for ChosenByAddress {
         self.0.call(request)
     }
 
-    fn call_timeout(&self, request: CallRequest, timeout: Duration) -> Result<Option<CallResponse>, LinkError> {
+    fn call_timeout(
+        &self,
+        request: CallRequest,
+        timeout: Duration,
+    ) -> Result<Option<CallResponse>, LinkError> {
         self.0.call_timeout(request, timeout)
     }
 
@@ -164,10 +169,15 @@ impl Ambassador {
         match (configuration, credentials) {
             (None, None) => self.rti.connect(federate, model),
             (None, Some(credentials)) => self.rti.connect_with_credentials(federate, model, credentials),
-            (Some(configuration), None) => self.rti.connect_with_configuration(federate, model, configuration),
-            (Some(configuration), Some(credentials)) => {
-                self.rti.connect_with_configuration_and_credentials(federate, model, configuration, credentials)
+            (Some(configuration), None) => {
+                self.rti.connect_with_configuration(federate, model, configuration)
             }
+            (Some(configuration), Some(credentials)) => self.rti.connect_with_configuration_and_credentials(
+                federate,
+                model,
+                configuration,
+                credentials,
+            ),
         }
     }
 
@@ -328,6 +338,8 @@ fn deliver(sink: &Weak<JObject<'static>>, connection: i64, callback: &Callback) 
     match delivered {
         Ok(None) => Ok(()),
         Ok(Some(failure)) => Err(FederateInternalError::new(failure)),
-        Err(error) => Err(FederateInternalError::new(format!("the callback could not be delivered: {error}"))),
+        Err(error) => {
+            Err(FederateInternalError::new(format!("the callback could not be delivered: {error}")))
+        }
     }
 }

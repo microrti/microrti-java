@@ -29,9 +29,9 @@ impl<T> Registry<T> {
 
     /// The object with this number; `RTIinternalError` for a number that was never given or was released.
     pub fn get(&self, id: i64) -> Result<Arc<T>, RtiError> {
-        let found = u64::try_from(id).ok().and_then(|id| {
-            self.inner.lock().unwrap_or_else(PoisonError::into_inner).1.get(&id).cloned()
-        });
+        let found = u64::try_from(id)
+            .ok()
+            .and_then(|id| self.inner.lock().unwrap_or_else(PoisonError::into_inner).1.get(&id).cloned());
         found.ok_or_else(|| RtiError::internal(format!("{} {id} does not exist or was released", self.what)))
     }
 

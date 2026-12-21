@@ -247,7 +247,8 @@ def writer(java_type, proto_type, repeated, number, name):
     if (java_type, proto_type) == ("String", "string"):
         return [], "w.string(%d, %s);" % (number, name)
     if (java_type, proto_type) == ("byte[]", "bytes"):
-        return [], "w.bytes(%d, %s);" % (number, name)
+        # A user-supplied tag: federates written for other libraries pass null for none.
+        return [], "w.bytes(%d, Codec.tag(%s));" % (number, name)
     if (java_type, proto_type) == ("boolean", "bool"):
         return [], "w.bool(%d, %s);" % (number, name)
     if java_type == proto_type and java_type in HANDLE_TYPES:
@@ -375,7 +376,7 @@ def service_method(method, request, constants, aliases, messages, call_numbers, 
     out += wrap("      throws", method.throws, "      ")
     out[-1] += " {"
     for kind, name in method.params:
-        if kind not in ("boolean", "LogicalTime<?, ?>", "LogicalTimeInterval<?>"):
+        if kind not in ("boolean", "byte[]", "LogicalTime<?, ?>", "LogicalTimeInterval<?>"):
             out.append('      Objects.requireNonNull(%s, "%s");' % (name, name))
     if method.name in CONVEYED:
         out.append("      if (region instanceof ConveyedRegion) {")

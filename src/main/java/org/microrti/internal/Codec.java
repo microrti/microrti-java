@@ -51,6 +51,14 @@ final class Codec {
 
    // ---- Writing ----
 
+   /**
+    * A user-supplied tag as it is sent. The standard has no tag without bytes other than the empty one;
+    * null, which federates written for other libraries pass for "no tag", is taken as that.
+    */
+   static byte[] tag(byte[] tag) {
+      return tag == null ? NO_BYTES : tag;
+   }
+
    /** A handle, a logical time or an interval: a message with the encoded bytes as its field 1. */
    static void data(ProtoWriter w, int field, byte[] data) {
       int mark = w.begin(field);

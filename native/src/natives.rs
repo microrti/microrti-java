@@ -236,7 +236,12 @@ fn fom_module(wire: proto::FomModule) -> Outcome<FomModule> {
     }
 }
 
-fn resign<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong, action: jint) -> Outcome<()> {
+fn resign<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+    action: jint,
+) -> Outcome<()> {
     let action = ResignAction::try_from(action)?;
     Ok(AMBASSADORS.get(ambassador)?.resign(action)?)
 }
@@ -260,11 +265,19 @@ fn evoke_multiple_callbacks<'local>(
     Ok(AMBASSADORS.get(ambassador)?.evoke(seconds(minimum), Some(seconds(maximum)))?)
 }
 
-fn enable_callbacks<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<()> {
+fn enable_callbacks<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<()> {
     Ok(AMBASSADORS.get(ambassador)?.enable_callbacks()?)
 }
 
-fn disable_callbacks<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<()> {
+fn disable_callbacks<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<()> {
     Ok(AMBASSADORS.get(ambassador)?.disable_callbacks()?)
 }
 

@@ -60,6 +60,11 @@ public final class MicroRtiFactory implements RtiFactory {
    /** The version of the library. */
    @Override
    public String rtiVersion() {
-      return Native.version();
+      try {
+         return Native.version();
+      } catch (LinkageError e) {
+         // No native library for this platform: the factory still answers, Connect will tell why.
+         return "unknown";
+      }
    }
 }

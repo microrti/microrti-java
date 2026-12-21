@@ -510,12 +510,11 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
    public void registerFederationSynchronizationPoint(String synchronizationPointLabel, byte[] userSuppliedTag)
       throws SaveInProgress, RestoreInProgress, FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(synchronizationPointLabel, "synchronizationPointLabel");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(20);
          w.string(1, synchronizationPointLabel);
-         w.bytes(2, userSuppliedTag);
+         w.bytes(2, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 21);
       } catch (NativeException e) {
@@ -545,13 +544,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       throws InvalidFederateHandle, SaveInProgress, RestoreInProgress, FederateNotExecutionMember, NotConnected,
       RTIinternalError {
       Objects.requireNonNull(synchronizationPointLabel, "synchronizationPointLabel");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       Objects.requireNonNull(synchronizationSet, "synchronizationSet");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(21);
          w.string(1, synchronizationPointLabel);
-         w.bytes(2, userSuppliedTag);
+         w.bytes(2, Codec.tag(userSuppliedTag));
          Codec.federateHandleSet(w, 3, synchronizationSet);
          w.end(request);
          exchange(w, 22);
@@ -2013,13 +2011,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(attributeValues, "attributeValues");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(62);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleValueMap(w, 2, attributeValues);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 63);
       } catch (NativeException e) {
@@ -2056,14 +2053,13 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       RestoreInProgress, FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(attributeValues, "attributeValues");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       byte[] timeData = timeBytes(time);
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(63);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleValueMap(w, 2, attributeValues);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          Codec.data(w, 4, timeData);
          w.end(request);
          ProtoReader r = exchange(w, 64);
@@ -2104,13 +2100,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       RestoreInProgress, FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(interactionClass, "interactionClass");
       Objects.requireNonNull(parameterValues, "parameterValues");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(64);
          Codec.data(w, 1, Handles.bytes(interactionClass));
          Codec.parameterHandleValueMap(w, 2, parameterValues);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 65);
       } catch (NativeException e) {
@@ -2148,14 +2143,13 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       RTIinternalError {
       Objects.requireNonNull(interactionClass, "interactionClass");
       Objects.requireNonNull(parameterValues, "parameterValues");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       byte[] timeData = timeBytes(time);
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(65);
          Codec.data(w, 1, Handles.bytes(interactionClass));
          Codec.parameterHandleValueMap(w, 2, parameterValues);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          Codec.data(w, 4, timeData);
          w.end(request);
          ProtoReader r = exchange(w, 66);
@@ -2198,14 +2192,13 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       Objects.requireNonNull(interactionClass, "interactionClass");
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(parameterValues, "parameterValues");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(66);
          Codec.data(w, 1, Handles.bytes(interactionClass));
          Codec.data(w, 2, Handles.bytes(objectInstance));
          Codec.parameterHandleValueMap(w, 3, parameterValues);
-         w.bytes(4, userSuppliedTag);
+         w.bytes(4, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 67);
       } catch (NativeException e) {
@@ -2247,7 +2240,6 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       Objects.requireNonNull(interactionClass, "interactionClass");
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(parameterValues, "parameterValues");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       byte[] timeData = timeBytes(time);
       try {
          ProtoWriter w = new ProtoWriter(64);
@@ -2255,7 +2247,7 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
          Codec.data(w, 1, Handles.bytes(interactionClass));
          Codec.data(w, 2, Handles.bytes(objectInstance));
          Codec.parameterHandleValueMap(w, 3, parameterValues);
-         w.bytes(4, userSuppliedTag);
+         w.bytes(4, Codec.tag(userSuppliedTag));
          Codec.data(w, 5, timeData);
          w.end(request);
          ProtoReader r = exchange(w, 68);
@@ -2296,12 +2288,11 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       throws DeletePrivilegeNotHeld, ObjectInstanceNotKnown, SaveInProgress, RestoreInProgress,
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(68);
          Codec.data(w, 1, Handles.bytes(objectInstance));
-         w.bytes(2, userSuppliedTag);
+         w.bytes(2, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 69);
       } catch (NativeException e) {
@@ -2335,13 +2326,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       throws InvalidLogicalTime, DeletePrivilegeNotHeld, ObjectInstanceNotKnown, SaveInProgress, RestoreInProgress,
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       byte[] timeData = timeBytes(time);
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(69);
          Codec.data(w, 1, Handles.bytes(objectInstance));
-         w.bytes(2, userSuppliedTag);
+         w.bytes(2, Codec.tag(userSuppliedTag));
          Codec.data(w, 3, timeData);
          w.end(request);
          ProtoReader r = exchange(w, 70);
@@ -2418,13 +2408,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(attributes, "attributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(71);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, attributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 72);
       } catch (NativeException e) {
@@ -2459,13 +2448,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectClass, "objectClass");
       Objects.requireNonNull(attributes, "attributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(72);
          Codec.data(w, 1, Handles.bytes(objectClass));
          Codec.attributeHandleSet(w, 2, attributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 73);
       } catch (NativeException e) {
@@ -2709,13 +2697,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(attributes, "attributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(78);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, attributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 79);
       } catch (NativeException e) {
@@ -2752,13 +2739,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       SaveInProgress, RestoreInProgress, FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(attributes, "attributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(79);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, attributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 80);
       } catch (NativeException e) {
@@ -2798,13 +2784,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(confirmedAttributes, "confirmedAttributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(80);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, confirmedAttributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 81);
       } catch (NativeException e) {
@@ -2846,13 +2831,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(desiredAttributes, "desiredAttributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(81);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, desiredAttributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 82);
       } catch (NativeException e) {
@@ -2894,13 +2878,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(desiredAttributes, "desiredAttributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(82);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, desiredAttributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 83);
       } catch (NativeException e) {
@@ -2943,13 +2926,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(attributes, "attributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(83);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, attributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 84);
       } catch (NativeException e) {
@@ -2986,13 +2968,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       FederateNotExecutionMember, NotConnected, RTIinternalError {
       Objects.requireNonNull(objectInstance, "objectInstance");
       Objects.requireNonNull(attributes, "attributes");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(84);
          Codec.data(w, 1, Handles.bytes(objectInstance));
          Codec.attributeHandleSet(w, 2, attributes);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          ProtoReader r = exchange(w, 85);
          return Codec.attributeHandleSet(Codec.resultMessage(r));
@@ -4613,14 +4594,13 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       Objects.requireNonNull(interactionClass, "interactionClass");
       Objects.requireNonNull(parameterValues, "parameterValues");
       Objects.requireNonNull(regions, "regions");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(121);
          Codec.data(w, 1, Handles.bytes(interactionClass));
          Codec.parameterHandleValueMap(w, 2, parameterValues);
          Codec.regionHandleSet(w, 3, regions);
-         w.bytes(4, userSuppliedTag);
+         w.bytes(4, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 122);
       } catch (NativeException e) {
@@ -4665,7 +4645,6 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       Objects.requireNonNull(interactionClass, "interactionClass");
       Objects.requireNonNull(parameterValues, "parameterValues");
       Objects.requireNonNull(regions, "regions");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       byte[] timeData = timeBytes(time);
       try {
          ProtoWriter w = new ProtoWriter(64);
@@ -4673,7 +4652,7 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
          Codec.data(w, 1, Handles.bytes(interactionClass));
          Codec.parameterHandleValueMap(w, 2, parameterValues);
          Codec.regionHandleSet(w, 3, regions);
-         w.bytes(4, userSuppliedTag);
+         w.bytes(4, Codec.tag(userSuppliedTag));
          Codec.data(w, 5, timeData);
          w.end(request);
          ProtoReader r = exchange(w, 123);
@@ -4721,13 +4700,12 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       RTIinternalError {
       Objects.requireNonNull(objectClass, "objectClass");
       Objects.requireNonNull(attributesAndRegions, "attributesAndRegions");
-      Objects.requireNonNull(userSuppliedTag, "userSuppliedTag");
       try {
          ProtoWriter w = new ProtoWriter(64);
          int request = w.begin(123);
          Codec.data(w, 1, Handles.bytes(objectClass));
          Codec.attributeSetRegionSetPairList(w, 2, attributesAndRegions);
-         w.bytes(3, userSuppliedTag);
+         w.bytes(3, Codec.tag(userSuppliedTag));
          w.end(request);
          exchange(w, 124);
       } catch (NativeException e) {

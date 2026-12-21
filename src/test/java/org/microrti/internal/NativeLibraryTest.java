@@ -22,6 +22,20 @@ class NativeLibraryTest {
    }
 
    @Test
+   void aPlatformWithoutALibraryIsToldWhatTheBuildHolds() {
+      assertTrue(NativeLoader.deliveredPlatforms().contains(NativeLoader.platform()), NativeLoader.platform());
+      String message = NativeLoader.missing("plan9-mips", "Plan 9", "mips", java.util.Arrays.asList("linux-x86_64",
+         "macos-aarch64"));
+      assertTrue(message.contains("Plan 9 mips"), message);
+      assertTrue(message.contains("org/microrti/native/plan9-mips/libmicrorti_java.so"), message);
+      assertTrue(message.contains("linux-x86_64, macos-aarch64"), message);
+      assertTrue(message.contains("-Dorg.microrti.native.path=<file>"), message);
+      assertTrue(NativeLoader.missing("plan9-mips", "Plan 9", "mips", java.util.Collections.emptyList())
+         .contains("no native library at all"));
+      assertEquals("plan9-mips", NativeLoader.platform("Plan 9", "mips"));
+   }
+
+   @Test
    void platformsAreNamedAsInTheJar() {
       assertEquals("macos-aarch64", NativeLoader.platform("Mac OS X", "aarch64"));
       assertEquals("macos-x86_64", NativeLoader.platform("Mac OS X", "x86_64"));

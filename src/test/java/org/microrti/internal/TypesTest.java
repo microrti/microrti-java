@@ -232,6 +232,9 @@ class TypesTest {
       mock.rti.getObjectClassName(new ForeignHandle());
       assertEquals(Collections.singletonList("GetObjectClassNameRequest"), mock.takeRequests());
       assertThrows(NullPointerException.class, () -> mock.rti.getObjectClassName(null));
+      // No tag at all is the empty tag.
+      mock.rti.deleteObjectInstance(new Handles.ObjectInstance(DATA), null);
+      assertEquals(Collections.singletonList("DeleteObjectInstanceRequest"), mock.takeRequests());
    }
 
    @Test
