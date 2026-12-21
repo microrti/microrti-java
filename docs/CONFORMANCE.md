@@ -212,8 +212,8 @@ Editorial points, without effect on the behaviour above, noted so that nobody ha
   time type.
 * 12.11 bases the Java API on Java 11; 12.11.6 assumes Java 5 and speaks of the Java 2 Collections framework.
 * 12.11.6.7 lists sets of handles for four kinds of handles; the Java API also has `InteractionClassHandleSet`.
-* 12.11.3.2 has the authorizer factory registered according to 12.11.6.24.1, the clause of the time
-  factories; the registration of authorizers is 12.11.3.1.
+* For the registration of the predefined authorizer factory, 12.11.3.2 points to 12.11.6.24.1, which
+  registers time factories; authorizers are registered by 12.11.3.1.
 * Table 22 of 12.11.4.2 gives `byte[]` as the Java type of the helpers of handles and logical times, whose
   interfaces carry handles and times; it names `HLAbyte` as the helper of `HLAlogicalTimeInterval`, and
   spells `HLAASCIIstring` with a capital S.
