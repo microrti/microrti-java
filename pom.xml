@@ -340,8 +340,12 @@
             <artifactId>maven-javadoc-plugin</artifactId>
             <version>3.12.0</version>
             <configuration>
-              <!-- The API of the standard is IEEE material and is documented as it is written. -->
-              <doclint>none</doclint>
+              <!-- Every check but the missing comments on the packages of this library; the API of the
+                   standard (hla.*) is IEEE material, kept as it is written, and is not checked. -->
+              <doclint>all,-missing</doclint>
+              <additionalOptions>
+                <additionalOption>-Xdoclint/package:-hla.*</additionalOption>
+              </additionalOptions>
               <quiet>true</quiet>
               <excludePackageNames>org.microrti.internal:org.microrti.internal.*</excludePackageNames>
             </configuration>
