@@ -323,8 +323,8 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       Objects.requireNonNull(fomModules, "fomModules");
       Objects.requireNonNull(mimModule, "mimModule");
       requireConnected();
-      FomModules.Module[] fomModulesData = FomModules.foms(fomModules);
       FomModules.Module mimModuleData = FomModules.mim(mimModule);
+      FomModules.Module[] fomModulesData = FomModules.foms(fomModules);
       try {
          ProtoWriter w = new ProtoWriter(1024);
          int request = w.begin(10);
@@ -379,8 +379,8 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       Objects.requireNonNull(mimModule, "mimModule");
       Objects.requireNonNull(logicalTimeImplementationName, "logicalTimeImplementationName");
       requireConnected();
-      FomModules.Module[] fomModulesData = FomModules.foms(fomModules);
       FomModules.Module mimModuleData = FomModules.mim(mimModule);
+      FomModules.Module[] fomModulesData = FomModules.foms(fomModules);
       try {
          ProtoWriter w = new ProtoWriter(1024);
          int request = w.begin(11);

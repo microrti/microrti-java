@@ -353,6 +353,8 @@ def service_method(method, request, constants, aliases, messages, call_numbers, 
     if "RTIinternalError" not in method.throws:
         fail("%s cannot raise RTIinternalError" % method.signature())
     reads_files = any("FomModules." in line for line in prepare)
+    # Of a MIM and a FOM module that both cannot be read, the MIM is reported (4.5.5): it is read first.
+    prepare.sort(key=lambda line: "FomModules.mim(" not in line)
     result_fields = messages[response]
     if method.returns == "void":
         if result_fields:

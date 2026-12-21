@@ -328,10 +328,10 @@ class FederationTest {
 
       assertThrows(AttributeNotOwned.class,
          () -> watcher.rti.updateAttributeValues(truck, fleet.values(fleet.name, "Mine"), new byte[0]));
-      assertThrows(AttributeNotDefined.class,
-         () -> owner.rti.updateAttributeValues(truck, fleet.values(fleet.count == null ? fleet.name
-            : owner.rti.getAttributeHandleFactory().decode(new byte[] {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 1}, 0),
-            "?"), new byte[0]));
+      // A handle made from bytes the RTI never gave is not an attribute of the class.
+      byte[] unknown = {(byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 1};
+      assertThrows(AttributeNotDefined.class, () -> owner.rti.updateAttributeValues(truck,
+         fleet.values(owner.rti.getAttributeHandleFactory().decode(unknown, 0), "?"), new byte[0]));
 
       watcher.rti.requestAttributeValueUpdate(truck, fleet.attributes(fleet.name), Fleet.bytes("please"));
       Recorder.Event provide = owner.await("provideAttributeValueUpdate");
