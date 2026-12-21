@@ -18,13 +18,29 @@ import java.util.Locale;
  * <p>The library is looked for in this order:
  * <ol>
  * <li>the file named by the system property {@value #PATH_PROPERTY}, for a library built from source;</li>
- * <li>the resource {@code org/microrti/native/<os>-<arch>/<file>} of the jar, copied to a temporary file
- * (or loaded where it is when the classes are in a directory).</li>
+ * <li>the resource {@code org/microrti/native/<os>-<arch>/<file>} of the jar, which holds one library per
+ * platform. It is loaded where it is when the classes are in a directory, and from a copy otherwise: in the
+ * directory named by the system property {@value #DIRECTORY_PROPERTY}, or in the directory of temporary
+ * files.</li>
  * </ol>
+ *
+ * <p>On Windows a loaded library cannot be removed, so the copy has a name made from its content and is
+ * used again by the next run; elsewhere the copy is removed as soon as it is loaded.
  */
 public final class NativeLoader {
    /** System property naming the library file to load instead of the one in the jar. */
    public static final String PATH_PROPERTY = "org.microrti.native.path";
+
+   /**
+    * System property naming the directory the library of the jar is copied to, for a machine whose
+    * directory of temporary files cannot hold executable code.
+    */
+   public static final String DIRECTORY_PROPERTY = "org.microrti.native.directory";
+
+   /** The platforms a jar of MicroRTI for Java can hold a library for. */
+   private static final String[] PLATFORMS = {
+      "linux-aarch64", "linux-x86_64", "macos-aarch64", "macos-x86_64", "windows-aarch64", "windows-x86_64",
+   };
 
    private static final String RESOURCE_ROOT = "/org/microrti/native/";
 
@@ -87,16 +103,34 @@ public final class NativeLoader {
       return "libmicrorti_java.so";
    }
 
+   /** The platforms whose library is on the class path, in alphabetical order. */
+   public static java.util.List<String> deliveredPlatforms() {
+      java.util.List<String> delivered = new java.util.ArrayList<>();
+      for (String platform : PLATFORMS) {
+         if (NativeLoader.class.getResource(RESOURCE_ROOT + platform + "/" + fileName(platform)) != null) {
+            delivered.add(platform);
+         }
+      }
+      return delivered;
+   }
+
+   /** What to tell when there is no library for a platform. */
+   static String missing(String platform, String osName, String osArch, java.util.List<String> delivered) {
+      return "MicroRTI for Java has no native library for this platform (" + osName + " " + osArch + ", looked for "
+         + RESOURCE_ROOT.substring(1) + platform + "/" + fileName(platform) + " on the class path). "
+         + (delivered.isEmpty() ? "This build holds no native library at all. "
+            : "This build holds the libraries of: " + String.join(", ", delivered) + ". ")
+         + "To use a library built from source (cargo build --release in native/), name its file with -D"
+         + PATH_PROPERTY + "=<file>.";
+   }
+
    private static void loadFromResource() {
       String platform = platform();
       String file = fileName(platform);
-      String resource = RESOURCE_ROOT + platform + "/" + file;
-      URL url = NativeLoader.class.getResource(resource);
+      URL url = NativeLoader.class.getResource(RESOURCE_ROOT + platform + "/" + file);
       if (url == null) {
-         throw new UnsatisfiedLinkError("MicroRTI for Java has no native library for this platform ("
-            + System.getProperty("os.name") + " " + System.getProperty("os.arch") + "): the resource "
-            + resource.substring(1) + " is not on the class path. Build the library from source (cargo build"
-            + " --release in native/) and name the file with -D" + PATH_PROPERTY + "=<file>.");
+         throw new UnsatisfiedLinkError(missing(platform, System.getProperty("os.name", "?"),
+            System.getProperty("os.arch", "?"), deliveredPlatforms()));
       }
       if ("file".equals(url.getProtocol())) {
          try {
@@ -106,29 +140,92 @@ public final class NativeLoader {
             // Not a path the file system knows: copy it like a resource of a jar.
          }
       }
-      Path copy;
-      try (InputStream in = url.openStream()) {
-         String suffix = file.substring(file.lastIndexOf('.'));
-         copy = Files.createTempFile("microrti-java-", suffix);
-         Files.copy(in, copy, StandardCopyOption.REPLACE_EXISTING);
+      try {
+         byte[] library;
+         try (InputStream in = url.openStream()) {
+            library = in.readAllBytes();
+         }
+         String configured = System.getProperty(DIRECTORY_PROPERTY);
+         Path directory = Paths.get(configured != null && !configured.isEmpty() ? configured
+            : System.getProperty("java.io.tmpdir", "."));
+         Files.createDirectories(directory);
+         if (platform.startsWith("windows-")) {
+            loadKept(directory, file, library);
+         } else {
+            loadAndRemove(directory, file, library);
+         }
       } catch (IOException e) {
          UnsatisfiedLinkError error = new UnsatisfiedLinkError(
-            "cannot copy the native library of MicroRTI for Java to a temporary file: " + e.getMessage()
-               + ". Name a copy of the library with -D" + PATH_PROPERTY + "=<file>.");
+            "cannot copy the native library of MicroRTI for Java out of its jar: " + e + ". Name another directory"
+               + " with -D" + DIRECTORY_PROPERTY + "=<directory>, or a copy of the library with -D" + PATH_PROPERTY
+               + "=<file>.");
          error.initCause(e);
          throw error;
       }
+   }
+
+   private static String suffix(String file) {
+      return file.substring(file.lastIndexOf('.'));
+   }
+
+   /** A copy under a name nobody can guess, removed once loaded: the loaded library does not need its file. */
+   private static void loadAndRemove(Path directory, String file, byte[] library) throws IOException {
+      Path copy = Files.createTempFile(directory, "microrti-java-", suffix(file));
       try {
+         Files.write(copy, library);
          System.load(copy.toAbsolutePath().toString());
       } finally {
-         // A loaded library can be removed from its directory, except on Windows: there it goes at exit.
          try {
-            if (platform.startsWith("windows-") || !Files.deleteIfExists(copy)) {
-               copy.toFile().deleteOnExit();
-            }
+            Files.deleteIfExists(copy);
          } catch (IOException | SecurityException e) {
             copy.toFile().deleteOnExit();
          }
+      }
+   }
+
+   /**
+    * A copy that stays, under a name made from its content: a file with that name and that content is the
+    * library already, also when another process has it loaded.
+    */
+   private static void loadKept(Path directory, String file, byte[] library) throws IOException {
+      Path kept = directory.resolve("microrti-java-" + digest(library) + suffix(file));
+      if (!holds(kept, library)) {
+         Path fresh = Files.createTempFile(directory, "microrti-java-", ".tmp");
+         try {
+            Files.write(fresh, library);
+            Files.move(fresh, kept, StandardCopyOption.REPLACE_EXISTING);
+         } catch (IOException e) {
+            // The name is taken by a file that cannot be replaced: load the fresh copy under its own name.
+            if (!holds(fresh, library)) {
+               Files.write(fresh, library);
+            }
+            fresh.toFile().deleteOnExit();
+            System.load(fresh.toAbsolutePath().toString());
+            return;
+         }
+      }
+      System.load(kept.toAbsolutePath().toString());
+   }
+
+   private static boolean holds(Path file, byte[] content) {
+      try {
+         return Files.isRegularFile(file) && Files.size(file) == content.length
+            && java.util.Arrays.equals(Files.readAllBytes(file), content);
+      } catch (IOException | SecurityException e) {
+         return false;
+      }
+   }
+
+   private static String digest(byte[] content) {
+      try {
+         byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(content);
+         StringBuilder text = new StringBuilder();
+         for (int i = 0; i < 8; i++) {
+            text.append(String.format("%02x", hash[i]));
+         }
+         return text.toString();
+      } catch (java.security.NoSuchAlgorithmException e) {
+         return Integer.toHexString(java.util.Arrays.hashCode(content));
       }
    }
 }

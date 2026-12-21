@@ -13,7 +13,8 @@ name = "microrti_java"
 crate-type = ["cdylib"]
 
 [dependencies]
-bytes = "1"
+# A resolved directory without the `\\?\` prefix of Windows, when it means the same without it.
+dunce = "1.0.5"
 jni = "0.22.5"
 # `test-util` gives `Callback::encode`, which turns a callback back into its Federate Protocol message.
 microrti-client = { version = "0.7.0", features = ["fedpro", "embedded", "test-util"] }

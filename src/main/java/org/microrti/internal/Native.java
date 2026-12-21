@@ -23,4 +23,110 @@ final class Native {
 
    /** The version of the standard the client implements. */
    static native String hlaVersion();
+
+   // ---- RTI ambassadors ----
+
+   /** A new RTI ambassador whose Connect opens its link by the RTI address. */
+   static native long ambassadorNew();
+
+   /** A new RTI ambassador whose Connect reaches one embedded RTI, whatever the RTI address. */
+   static native long ambassadorNewEmbedded(long embedded);
+
+   /** Releases an RTI ambassador; its connection ends as with {@link #close}. */
+   static native void ambassadorFree(long ambassador);
+
+   /**
+    * Connect (4.2). {@code sink} receives the callbacks of the connection through its method
+    * {@code String deliver(long connection, byte[] callbackRequest)}; it is held weakly.
+    *
+    * @param configuration a serialized {@code RtiConfiguration}, or null
+    * @param credentials a serialized {@code Credentials}, or null
+    * @return a serialized {@code ConfigurationResult}
+    */
+   static native byte[] connect(long ambassador, Object sink, long connection, byte[] configuration,
+      byte[] credentials);
+
+   /** Disconnect (4.3). */
+   static native void disconnect(long ambassador);
+
+   /** Ends the connection without Disconnect, whatever the state of the federate. Never fails. */
+   static native void close(long ambassador);
+
+   /** {@link #close} for every RTI ambassador of the process. */
+   static native void closeAll();
+
+   /**
+    * Join Federation Execution (4.11).
+    *
+    * @param federateName the federate name, or null
+    * @param modules a serialized {@code FomModuleSet}, or null
+    * @return a serialized {@code JoinResult}
+    */
+   static native byte[] join(long ambassador, String federateName, String federateType, String federationName,
+      byte[] modules);
+
+   /** Resign Federation Execution (4.12); the action is its number in {@code datatypes.proto}. */
+   static native void resign(long ambassador, int action);
+
+   /** Evoke Callback (10.57): delivers at most one callback, on the calling thread. */
+   static native boolean evokeCallback(long ambassador, double minimum);
+
+   /** Evoke Multiple Callbacks (10.58): delivers callbacks on the calling thread. */
+   static native boolean evokeMultipleCallbacks(long ambassador, double minimum, double maximum);
+
+   /** Enable Callbacks (10.59). */
+   static native void enableCallbacks(long ambassador);
+
+   /** Disable Callbacks (10.60). */
+   static native void disableCallbacks(long ambassador);
+
+   /** 0 when not connected, 1 when connected, 2 when joined to a federation execution. */
+   static native int state(long ambassador);
+
+   /**
+    * Exchanges one service with the RTI.
+    *
+    * @param request a serialized {@code CallRequest}
+    * @return a serialized {@code CallResponse}, which may be the {@code ExceptionData} alternative
+    */
+   static native byte[] call(long ambassador, byte[] request);
+
+   // ---- Embedded RTIs ----
+
+   /**
+    * A new RTI inside the process.
+    *
+    * @param password the password federates must present at Connect, or null for none
+    * @param tickPeriod period of the wall-clock work of the RTI in seconds; 0 for the default
+    */
+   static native long embeddedNew(String password, double tickPeriod);
+
+   /** The RTI every federate of the process reaches with the RTI address {@code embedded:}. */
+   static native long embeddedShared();
+
+   /** Releases an embedded RTI; it lives on while an ambassador or an address scheme uses it. */
+   static native void embeddedFree(long embedded);
+
+   /** Registers an embedded RTI for an address scheme, process-wide. */
+   static native void embeddedRegister(long embedded, String scheme);
+
+   /** Sets which FOM modules named by URL the RTI reads: 0 all, 1 none, 2 the files of a directory. */
+   static native void embeddedSetFomUrlPolicy(long embedded, int kind, String directory);
+
+   /** {@code unrestricted}, {@code refused}, or {@code directory}, a line feed and the directory. */
+   static native String embeddedFomUrlPolicy(long embedded);
+
+   /** Sets the time limit, in seconds, of the modules named by URL of one service invocation. */
+   static native void embeddedSetFomUrlTimeout(long embedded, double timeout);
+
+   /** The time limit, in seconds, of the modules named by URL of one service invocation. */
+   static native double embeddedFomUrlTimeout(long embedded);
+
+   // ---- For the tests of release ----
+
+   /** How many RTI ambassadors the library holds. */
+   static native int liveAmbassadors();
+
+   /** How many embedded RTIs the library holds. */
+   static native int liveEmbedded();
 }

@@ -1,28 +1,21 @@
-//! Native library of MicroRTI for Java.
+//! Native library of MicroRTI for Java: the JNI bridge between the Java classes of
+//! `org.microrti.internal` and the MicroRTI federate client.
+//!
+//! What crosses the boundary is a scalar, a string or a serialized Federate Protocol message (Annex D of
+//! IEEE Std 1516.1-2025). The functions are those of the Java class `org.microrti.internal.Native`, in
+//! [`natives`]; nothing else is exported.
+//!
+//! * The RTI ambassador of the Rust client keeps the state of the connection: Connect, Disconnect, Join
+//!   and Resign Federation Execution, Evoke Callback, Evoke Multiple Callbacks, Enable and Disable
+//!   Callbacks go through its typed methods ([`ambassador`]).
+//! * Every other service is a `CallRequest` the Java side has encoded: it goes straight to the link.
+//! * Callbacks are delivered inside Evoke Callback and Evoke Multiple Callbacks only, on the Java thread
+//!   that invoked them: no thread of this library ever enters the Java virtual machine.
+//! * A handle is a number of a [`registry`], never an address.
 #![warn(missing_docs)]
 
-use jni::objects::{JClass, JString};
-use jni::{Env, native_method};
-use microrti_client::HLA_VERSION;
-
-/// `Native.version()`: the version of this library.
-#[allow(dead_code)]
-const VERSION: jni::NativeMethod = native_method! {
-    java_type = "org.microrti.internal.Native",
-    static extern fn version() -> JString,
-};
-
-fn version<'local>(env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<JString<'local>> {
-    JString::from_str(env, env!("CARGO_PKG_VERSION"))
-}
-
-/// `Native.hlaVersion()`: the version of the standard the client implements.
-#[allow(dead_code)]
-const HLA: jni::NativeMethod = native_method! {
-    java_type = "org.microrti.internal.Native",
-    static extern fn hla_version() -> JString,
-};
-
-fn hla_version<'local>(env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<JString<'local>> {
-    JString::from_str(env, HLA_VERSION)
-}
+mod ambassador;
+mod embedded;
+mod errors;
+pub mod natives;
+mod registry;

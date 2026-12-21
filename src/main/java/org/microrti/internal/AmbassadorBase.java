@@ -1,0 +1,1046 @@
+/*
+ * Copyright 2026 The MicroRTI authors. Licensed under the Apache License, Version 2.0 (see LICENSE).
+ */
+package org.microrti.internal;
+
+import hla.rti1516_2025.AttributeHandleFactory;
+import hla.rti1516_2025.AttributeHandleSetFactory;
+import hla.rti1516_2025.AttributeHandleValueMapFactory;
+import hla.rti1516_2025.AttributeSetRegionSetPairListFactory;
+import hla.rti1516_2025.CallbackModel;
+import hla.rti1516_2025.ConfigurationResult;
+import hla.rti1516_2025.DimensionHandleFactory;
+import hla.rti1516_2025.DimensionHandleSetFactory;
+import hla.rti1516_2025.FederateAmbassador;
+import hla.rti1516_2025.FederateHandle;
+import hla.rti1516_2025.FederateHandleFactory;
+import hla.rti1516_2025.FederateHandleSetFactory;
+import hla.rti1516_2025.InteractionClassHandleFactory;
+import hla.rti1516_2025.InteractionClassHandleSetFactory;
+import hla.rti1516_2025.MessageRetractionHandleFactory;
+import hla.rti1516_2025.ObjectClassHandleFactory;
+import hla.rti1516_2025.ObjectInstanceHandleFactory;
+import hla.rti1516_2025.ParameterHandleFactory;
+import hla.rti1516_2025.ParameterHandleValueMapFactory;
+import hla.rti1516_2025.RegionHandleFactory;
+import hla.rti1516_2025.RegionHandleSetFactory;
+import hla.rti1516_2025.ResignAction;
+import hla.rti1516_2025.RtiConfiguration;
+import hla.rti1516_2025.TransportationTypeHandle;
+import hla.rti1516_2025.TransportationTypeHandleFactory;
+import hla.rti1516_2025.auth.Credentials;
+import hla.rti1516_2025.exceptions.AlreadyConnected;
+import hla.rti1516_2025.exceptions.CallNotAllowedFromWithinCallback;
+import hla.rti1516_2025.exceptions.ConnectionFailed;
+import hla.rti1516_2025.exceptions.CouldNotCreateLogicalTimeFactory;
+import hla.rti1516_2025.exceptions.CouldNotDecode;
+import hla.rti1516_2025.exceptions.CouldNotOpenFOM;
+import hla.rti1516_2025.exceptions.ErrorReadingFOM;
+import hla.rti1516_2025.exceptions.FederateAlreadyExecutionMember;
+import hla.rti1516_2025.exceptions.FederateInternalError;
+import hla.rti1516_2025.exceptions.FederateIsExecutionMember;
+import hla.rti1516_2025.exceptions.FederateNameAlreadyInUse;
+import hla.rti1516_2025.exceptions.FederateNotExecutionMember;
+import hla.rti1516_2025.exceptions.FederateOwnsAttributes;
+import hla.rti1516_2025.exceptions.FederationExecutionDoesNotExist;
+import hla.rti1516_2025.exceptions.InconsistentFOM;
+import hla.rti1516_2025.exceptions.InvalidCredentials;
+import hla.rti1516_2025.exceptions.InvalidFOM;
+import hla.rti1516_2025.exceptions.InvalidLogicalTime;
+import hla.rti1516_2025.exceptions.InvalidLookahead;
+import hla.rti1516_2025.exceptions.InvalidResignAction;
+import hla.rti1516_2025.exceptions.InvalidTransportationName;
+import hla.rti1516_2025.exceptions.NotConnected;
+import hla.rti1516_2025.exceptions.OwnershipAcquisitionPending;
+import hla.rti1516_2025.exceptions.RTIexception;
+import hla.rti1516_2025.exceptions.RTIinternalError;
+import hla.rti1516_2025.exceptions.RestoreInProgress;
+import hla.rti1516_2025.exceptions.SaveInProgress;
+import hla.rti1516_2025.exceptions.Unauthorized;
+import hla.rti1516_2025.exceptions.UnsupportedCallbackModel;
+import hla.rti1516_2025.time.HLAfloat64Interval;
+import hla.rti1516_2025.time.HLAfloat64Time;
+import hla.rti1516_2025.time.HLAinteger64Interval;
+import hla.rti1516_2025.time.HLAinteger64Time;
+import hla.rti1516_2025.time.LogicalTime;
+import hla.rti1516_2025.time.LogicalTimeFactory;
+import hla.rti1516_2025.time.LogicalTimeFactoryFactory;
+import hla.rti1516_2025.time.LogicalTimeInterval;
+import java.lang.ref.Cleaner;
+import java.util.Objects;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+import org.microrti.internal.wire.ProtoReader;
+import org.microrti.internal.wire.ProtoWriter;
+import org.microrti.internal.wire.WireException;
+
+/**
+ * The part of the RTI ambassador that is written by hand: everything with state.
+ *
+ * <p>The native library keeps the state of the connection (the RTI ambassador of the MicroRTI Rust client):
+ * Connect, Disconnect, Join and Resign Federation Execution, Evoke Callback, Evoke Multiple Callbacks,
+ * Enable and Disable Callbacks go to it as such. Every other service is a method of the generated subclass
+ * {@link RtiAmbassadorImpl}, which encodes a request and exchanges it through {@link #exchange}.
+ *
+ * <p><b>Callbacks.</b> The native library delivers callbacks inside Evoke Callback and Evoke Multiple
+ * Callbacks only, on the Java thread that invoked them, by calling {@link #deliver}. With the callback
+ * model HLA_EVOKED that thread is the federate's; with HLA_IMMEDIATE it is a daemon thread of this class,
+ * one per connection, that evokes without end. No thread of the native library ever enters Java.
+ *
+ * <p><b>Release.</b> The native ambassador is released when this object becomes unreachable, which ends its
+ * connection as {@link #close} does. A connection in the HLA_IMMEDIATE model keeps the object reachable:
+ * its thread delivers to it.
+ */
+abstract class AmbassadorBase implements AutoCloseable {
+   private static final System.Logger LOG = System.getLogger("org.microrti");
+
+   private static final Cleaner CLEANER = Cleaner.create();
+
+   private static final AtomicLong CONNECTIONS = new AtomicLong();
+
+   private static final AtomicBoolean HOOK = new AtomicBoolean();
+
+   /** How long the thread of the HLA_IMMEDIATE model stays in the native library at a time, in seconds. */
+   private static final double SLICE = 0.2;
+
+   /** The number of the native ambassador. */
+   final long handle;
+
+   /** Serializes Connect, Disconnect and {@link #close} invoked outside callbacks. */
+   private final ReentrantLock lifecycle = new ReentrantLock();
+
+   /** The connections whose callbacks may still arrive, by number. */
+   private final ConcurrentHashMap<Long, Connection> connections = new ConcurrentHashMap<>();
+
+   private final AtomicReference<Connection> current = new AtomicReference<>();
+
+   /** The thread that is executing a callback of this ambassador, and the connection of that callback. */
+   private volatile Thread deliveringThread;
+   private volatile Connection deliveringConnection;
+
+   /**
+    * The logical time implementation of the latest join. It outlives a resignation: callbacks sent before
+    * it may still be queued.
+    */
+   private volatile LogicalTimeFactory<?, ?> timeFactory;
+
+   private final Handles.AttributeFactory attributeHandles = new Handles.AttributeFactory(this);
+   private final Handles.DimensionFactory dimensionHandles = new Handles.DimensionFactory(this);
+   private final Handles.FederateFactory federateHandles = new Handles.FederateFactory(this);
+   private final Handles.InteractionClassFactory interactionClassHandles = new Handles.InteractionClassFactory(this);
+   private final Handles.MessageRetractionFactory messageRetractionHandles = new Handles.MessageRetractionFactory(this);
+   private final Handles.ObjectClassFactory objectClassHandles = new Handles.ObjectClassFactory(this);
+   private final Handles.ObjectInstanceFactory objectInstanceHandles = new Handles.ObjectInstanceFactory(this);
+   private final Handles.ParameterFactory parameterHandles = new Handles.ParameterFactory(this);
+   private final Handles.RegionFactory regionHandles = new Handles.RegionFactory(this);
+   private final Handles.TransportationTypeFactory transportationTypeHandles =
+      new Handles.TransportationTypeFactory(this);
+
+   /** One connection: what Connect was given, and its thread in the HLA_IMMEDIATE model. */
+   private static final class Connection {
+      final long id;
+      final FederateAmbassador federate;
+      final boolean immediate;
+      volatile Thread thread;
+      /** Guarded by this object: a Disconnect is in progress; the connection is over. */
+      boolean paused;
+      boolean ended;
+
+      Connection(long id, FederateAmbassador federate, boolean immediate) {
+         this.id = id;
+         this.federate = federate;
+         this.immediate = immediate;
+      }
+   }
+
+   /** Releases the native ambassador; holds nothing of the Java object. */
+   private static final class Release implements Runnable {
+      private final long handle;
+
+      Release(long handle) {
+         this.handle = handle;
+      }
+
+      @Override
+      public void run() {
+         try {
+            Native.ambassadorFree(handle);
+         } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.DEBUG, "could not release an RTI ambassador", e);
+         }
+      }
+   }
+
+   AmbassadorBase(long handle) {
+      this.handle = handle;
+      CLEANER.register(this, new Release(handle));
+      closeConnectionsAtExit();
+   }
+
+   /**
+    * When the virtual machine stops, the connections still open are ended in order, so that each RTI sees
+    * its federates leave at once. The wait is bounded: a callback that never returns does not hold the
+    * exit back.
+    */
+   private static void closeConnectionsAtExit() {
+      if (!HOOK.compareAndSet(false, true)) {
+         return;
+      }
+      Thread hook = new Thread(() -> {
+         Thread closer = new Thread(() -> {
+            try {
+               Native.closeAll();
+            } catch (RuntimeException e) {
+               // Nothing left to tell.
+            }
+         }, "microrti-exit-close");
+         closer.setDaemon(true);
+         closer.start();
+         try {
+            closer.join(2000);
+         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+         }
+      }, "microrti-exit");
+      try {
+         Runtime.getRuntime().addShutdownHook(hook);
+      } catch (IllegalStateException | SecurityException e) {
+         // The virtual machine is stopping already, or forbids hooks: the connections end with the process.
+      }
+   }
+
+   // ---- State ----
+
+   private int state() {
+      try {
+         return Native.state(handle);
+      } catch (NativeException e) {
+         return 0;
+      }
+   }
+
+   /** True while connected to an RTI. Also notices a fault of the connection. An extension of the library. */
+   public final boolean isConnected() {
+      return state() != 0;
+   }
+
+   final void requireConnected() throws NotConnected {
+      if (state() == 0) {
+         throw new NotConnected("not connected to an RTI");
+      }
+   }
+
+   final void requireJoined() throws NotConnected, FederateNotExecutionMember {
+      int state = state();
+      if (state == 0) {
+         throw new NotConnected("not connected to an RTI");
+      }
+      if (state == 1) {
+         throw new FederateNotExecutionMember("not joined to a federation execution");
+      }
+   }
+
+   private boolean inCallback() {
+      return deliveringThread == Thread.currentThread();
+   }
+
+   // ---- Exceptions ----
+
+   private static <E extends RTIexception> void raise(RTIexception exception, Class<E> type) throws E {
+      if (type.isInstance(exception)) {
+         throw type.cast(exception);
+      }
+   }
+
+   /** The error for an exception the signature of a service does not allow. */
+   static RTIinternalError unexpected(NativeException exception) {
+      if (exception.name().equals("RTIinternalError")) {
+         return new RTIinternalError(exception.details());
+      }
+      return new RTIinternalError(exception.getMessage());
+   }
+
+   /** The error for a message of the RTI that cannot be read. */
+   static RTIinternalError malformed(WireException exception) {
+      return new RTIinternalError("malformed message from the RTI: " + exception.getMessage(), exception);
+   }
+
+   // ---- The exchange of the generated services ----
+
+   /**
+    * Sends a {@code CallRequest} and returns the response message when it is the alternative
+    * {@code responseField} of {@code CallResponse}.
+    *
+    * @throws NativeException the exception the RTI or the library raised
+    * @throws WireException the response cannot be read, or belongs to another service
+    */
+   final ProtoReader exchange(ProtoWriter request, int responseField) throws WireException {
+      ProtoReader response = new ProtoReader(Native.call(handle, request.toByteArray()));
+      ProtoReader found = null;
+      for (int field; (field = response.next()) != 0; ) {
+         if (field == 1) {
+            ProtoReader exception = response.message();
+            String name = "";
+            String details = "";
+            for (int part; (part = exception.next()) != 0; ) {
+               if (part == 1) {
+                  name = exception.string();
+               } else if (part == 2) {
+                  details = exception.string();
+               } else {
+                  exception.skip();
+               }
+            }
+            throw new NativeException(name.isEmpty() ? "RTIinternalError" : name, details);
+         } else if (field == responseField) {
+            found = response.message();
+         } else {
+            response.skip();
+         }
+      }
+      if (found == null) {
+         throw new WireException("the RTI answered with the response of another service");
+      }
+      return found;
+   }
+
+   // ---- Logical times ----
+
+   private static LogicalTimeFactory<?, ?> findTimeFactory(String name) {
+      try {
+         LogicalTimeFactory<?, ?> factory = LogicalTimeFactoryFactory.getLogicalTimeFactory(name);
+         if (factory != null) {
+            return factory;
+         }
+      } catch (RuntimeException | ServiceConfigurationError e) {
+         // Look where this library was loaded from.
+      }
+      try {
+         @SuppressWarnings("rawtypes")
+         ServiceLoader<LogicalTimeFactory> factories =
+            ServiceLoader.load(LogicalTimeFactory.class, AmbassadorBase.class.getClassLoader());
+         for (LogicalTimeFactory<?, ?> factory : factories) {
+            if (name.equals(factory.getName())) {
+               return factory;
+            }
+         }
+      } catch (RuntimeException | ServiceConfigurationError e) {
+         // No factory.
+      }
+      return null;
+   }
+
+   /** The encoded form of a timestamp; one of another time implementation than the federation's is refused. */
+   final byte[] timeBytes(LogicalTime<?, ?> time) throws InvalidLogicalTime {
+      if (time == null) {
+         throw new InvalidLogicalTime("the logical time is null");
+      }
+      LogicalTimeFactory<?, ?> factory = timeFactory;
+      if (factory != null) {
+         String name = factory.getName();
+         if (("HLAinteger64Time".equals(name) && !(time instanceof HLAinteger64Time))
+            || ("HLAfloat64Time".equals(name) && !(time instanceof HLAfloat64Time))) {
+            throw new InvalidLogicalTime(
+               "the federation execution uses " + name + ", the logical time is a " + time.getClass().getName());
+         }
+      }
+      try {
+         byte[] encoded = new byte[time.encodedLength()];
+         time.encode(encoded, 0);
+         return encoded;
+      } catch (RTIexception | RuntimeException e) {
+         throw new InvalidLogicalTime("the logical time cannot be encoded: " + e);
+      }
+   }
+
+   /** The encoded form of a lookahead; one of another time implementation than the federation's is refused. */
+   final byte[] intervalBytes(LogicalTimeInterval<?> interval) throws InvalidLookahead {
+      if (interval == null) {
+         throw new InvalidLookahead("the lookahead is null");
+      }
+      LogicalTimeFactory<?, ?> factory = timeFactory;
+      if (factory != null) {
+         String name = factory.getName();
+         if (("HLAinteger64Time".equals(name) && !(interval instanceof HLAinteger64Interval))
+            || ("HLAfloat64Time".equals(name) && !(interval instanceof HLAfloat64Interval))) {
+            throw new InvalidLookahead(
+               "the federation execution uses " + name + ", the lookahead is a " + interval.getClass().getName());
+         }
+      }
+      try {
+         byte[] encoded = new byte[interval.encodedLength()];
+         interval.encode(encoded, 0);
+         return encoded;
+      } catch (RTIexception | RuntimeException e) {
+         throw new InvalidLookahead("the lookahead cannot be encoded: " + e);
+      }
+   }
+
+   /** The logical time with this encoded form, in the time implementation of the federation execution. */
+   final LogicalTime<?, ?> time(byte[] encoded) throws WireException {
+      LogicalTimeFactory<?, ?> factory = timeFactory;
+      if (factory == null) {
+         throw new WireException("a logical time without a joined federation execution");
+      }
+      try {
+         return factory.decodeTime(encoded, 0);
+      } catch (CouldNotDecode | RuntimeException e) {
+         throw new WireException("a logical time that " + factory.getName() + " cannot decode: " + e);
+      }
+   }
+
+   /** The interval with this encoded form, in the time implementation of the federation execution. */
+   final LogicalTimeInterval<?> interval(byte[] encoded) throws WireException {
+      LogicalTimeFactory<?, ?> factory = timeFactory;
+      if (factory == null) {
+         throw new WireException("a logical time interval without a joined federation execution");
+      }
+      try {
+         return factory.decodeInterval(encoded, 0);
+      } catch (CouldNotDecode | RuntimeException e) {
+         throw new WireException("an interval that " + factory.getName() + " cannot decode: " + e);
+      }
+   }
+
+   // ---- Connect and Disconnect (4.2, 4.3) ----
+
+   public final ConfigurationResult connect(FederateAmbassador federateAmbassador, CallbackModel callbackModel)
+      throws Unauthorized, ConnectionFailed, UnsupportedCallbackModel, AlreadyConnected,
+      CallNotAllowedFromWithinCallback, RTIinternalError {
+      try {
+         return connect(federateAmbassador, callbackModel, null, null, false);
+      } catch (InvalidCredentials e) {
+         throw new RTIinternalError("InvalidCredentials: " + e.getMessage());
+      }
+   }
+
+   public final ConfigurationResult connect(FederateAmbassador federateAmbassador, CallbackModel callbackModel,
+      RtiConfiguration configuration)
+      throws Unauthorized, ConnectionFailed, UnsupportedCallbackModel, AlreadyConnected,
+      CallNotAllowedFromWithinCallback, RTIinternalError {
+      Objects.requireNonNull(configuration, "configuration");
+      try {
+         return connect(federateAmbassador, callbackModel, configuration, null, false);
+      } catch (InvalidCredentials e) {
+         throw new RTIinternalError("InvalidCredentials: " + e.getMessage());
+      }
+   }
+
+   public final ConfigurationResult connect(FederateAmbassador federateAmbassador, CallbackModel callbackModel,
+      Credentials credentials)
+      throws Unauthorized, InvalidCredentials, ConnectionFailed, UnsupportedCallbackModel, AlreadyConnected,
+      CallNotAllowedFromWithinCallback, RTIinternalError {
+      Objects.requireNonNull(credentials, "credentials");
+      return connect(federateAmbassador, callbackModel, null, credentials, true);
+   }
+
+   public final ConfigurationResult connect(FederateAmbassador federateAmbassador, CallbackModel callbackModel,
+      RtiConfiguration configuration, Credentials credentials)
+      throws Unauthorized, InvalidCredentials, ConnectionFailed, UnsupportedCallbackModel, AlreadyConnected,
+      CallNotAllowedFromWithinCallback, RTIinternalError {
+      Objects.requireNonNull(configuration, "configuration");
+      Objects.requireNonNull(credentials, "credentials");
+      return connect(federateAmbassador, callbackModel, configuration, credentials, true);
+   }
+
+   private ConfigurationResult connect(FederateAmbassador federateAmbassador, CallbackModel callbackModel,
+      RtiConfiguration configuration, Credentials credentials, boolean withCredentials)
+      throws Unauthorized, InvalidCredentials, ConnectionFailed, UnsupportedCallbackModel, AlreadyConnected,
+      CallNotAllowedFromWithinCallback, RTIinternalError {
+      if (inCallback()) {
+         throw new CallNotAllowedFromWithinCallback("Connect cannot be invoked from within a callback");
+      }
+      Objects.requireNonNull(federateAmbassador, "federateAmbassador");
+      if (callbackModel == null) {
+         throw new UnsupportedCallbackModel("the callback model is null");
+      }
+      byte[] configurationBytes = null;
+      if (configuration != null) {
+         ProtoWriter w = new ProtoWriter(64);
+         w.string(1, text(configuration.configurationName()));
+         w.string(2, text(configuration.rtiAddress()));
+         w.string(3, text(configuration.additionalSettings()));
+         configurationBytes = w.toByteArray();
+      }
+      byte[] credentialsBytes = null;
+      if (withCredentials) {
+         ProtoWriter w = new ProtoWriter(64);
+         w.string(1, text(credentials.getType()));
+         byte[] data = credentials.getData();
+         w.bytes(2, data == null ? new byte[0] : data);
+         credentialsBytes = w.toByteArray();
+      }
+      lifecycle.lock();
+      try {
+         Connection connection = new Connection(CONNECTIONS.incrementAndGet(), federateAmbassador,
+            callbackModel == CallbackModel.HLA_IMMEDIATE);
+         // Known before the native library can deliver its first callback.
+         connections.put(connection.id, connection);
+         byte[] result;
+         try {
+            result = Native.connect(handle, this, connection.id, configurationBytes, credentialsBytes);
+         } catch (NativeException e) {
+            connections.remove(connection.id);
+            RTIexception exception = Exceptions.create(e.name(), e.details());
+            raise(exception, Unauthorized.class);
+            raise(exception, InvalidCredentials.class);
+            raise(exception, ConnectionFailed.class);
+            raise(exception, UnsupportedCallbackModel.class);
+            raise(exception, AlreadyConnected.class);
+            raise(exception, CallNotAllowedFromWithinCallback.class);
+            throw unexpected(e);
+         }
+         // A connection that was lost and whose Connection Lost was never delivered ends here.
+         Connection previous = current.getAndSet(connection);
+         if (previous != null) {
+            end(previous);
+         }
+         if (connection.immediate) {
+            Thread thread = new Thread(() -> deliverImmediately(connection), "microrti-callbacks-" + connection.id);
+            thread.setDaemon(true);
+            connection.thread = thread;
+            thread.start();
+         }
+         try {
+            ProtoReader r = new ProtoReader(result);
+            boolean configurationUsed = false;
+            boolean addressUsed = false;
+            int code = 0;
+            String message = "";
+            for (int field; (field = r.next()) != 0; ) {
+               switch (field) {
+                  case 1:
+                     configurationUsed = r.bool();
+                     break;
+                  case 2:
+                     addressUsed = r.bool();
+                     break;
+                  case 3:
+                     code = r.int32();
+                     break;
+                  case 4:
+                     message = r.string();
+                     break;
+                  default:
+                     r.skip();
+               }
+            }
+            return new ConfigurationResult(configurationUsed, addressUsed, Enums.additionalSettingsResultCode(code),
+               message);
+         } catch (WireException e) {
+            throw malformed(e);
+         }
+      } finally {
+         lifecycle.unlock();
+      }
+   }
+
+   private static String text(String value) {
+      return value == null ? "" : value;
+   }
+
+   public final void disconnect() throws FederateIsExecutionMember, CallNotAllowedFromWithinCallback, RTIinternalError {
+      if (inCallback()) {
+         throw new CallNotAllowedFromWithinCallback("Disconnect cannot be invoked from within a callback");
+      }
+      lifecycle.lock();
+      try {
+         Connection connection = current.get();
+         pause(connection, true);
+         try {
+            Native.disconnect(handle);
+         } catch (NativeException e) {
+            pause(connection, false);
+            RTIexception exception = Exceptions.create(e.name(), e.details());
+            raise(exception, FederateIsExecutionMember.class);
+            raise(exception, CallNotAllowedFromWithinCallback.class);
+            throw unexpected(e);
+         }
+         if (connection != null) {
+            end(connection);
+            awaitThread(connection);
+         }
+      } finally {
+         lifecycle.unlock();
+      }
+   }
+
+   /**
+    * Ends the connection without the Disconnect service, whatever the state of the federate. An extension
+    * of the library, not a service of the standard.
+    *
+    * <p>The RTI sees the connection end as it would see it lost: a federate still joined is resigned by
+    * the RTI with its Automatic Resign Directive (4.1.6, 4.12). The federate ambassador does not receive
+    * Connection Lost. Never fails, and does nothing when not connected. Unlike Disconnect it may be invoked
+    * from within a callback: no other callback is delivered then. The ambassador may connect again.
+    */
+   @Override
+   public final void close() {
+      if (inCallback()) {
+         Connection connection = deliveringConnection;
+         closeNative();
+         if (connection != null) {
+            end(connection);
+         }
+         return;
+      }
+      lifecycle.lock();
+      try {
+         Connection connection = current.get();
+         pause(connection, true);
+         closeNative();
+         if (connection != null) {
+            end(connection);
+            awaitThread(connection);
+         }
+      } finally {
+         lifecycle.unlock();
+      }
+   }
+
+   private void closeNative() {
+      try {
+         Native.close(handle);
+      } catch (NativeException e) {
+         LOG.log(System.Logger.Level.DEBUG, "could not close an RTI ambassador", e);
+      }
+   }
+
+   private static void pause(Connection connection, boolean paused) {
+      if (connection != null) {
+         synchronized (connection) {
+            connection.paused = paused;
+            connection.notifyAll();
+         }
+      }
+   }
+
+   private void end(Connection connection) {
+      synchronized (connection) {
+         connection.ended = true;
+         connection.notifyAll();
+      }
+      connections.remove(connection.id, connection);
+      current.compareAndSet(connection, null);
+   }
+
+   /** Waits for the thread of the HLA_IMMEDIATE model to end; it does as soon as it leaves the library. */
+   private static void awaitThread(Connection connection) {
+      Thread thread = connection.thread;
+      if (thread == null || thread == Thread.currentThread()) {
+         return;
+      }
+      try {
+         thread.join(5000);
+      } catch (InterruptedException e) {
+         Thread.currentThread().interrupt();
+      }
+   }
+
+   // ---- Join and Resign (4.11, 4.12) ----
+
+   public final FederateHandle joinFederationExecution(String federateType, String federationName)
+      throws CouldNotCreateLogicalTimeFactory, FederationExecutionDoesNotExist, SaveInProgress, RestoreInProgress,
+      FederateAlreadyExecutionMember, Unauthorized, NotConnected, CallNotAllowedFromWithinCallback,
+      RTIinternalError {
+      try {
+         return join(null, federateType, federationName, null);
+      } catch (FederateNameAlreadyInUse | InconsistentFOM | InvalidFOM | ErrorReadingFOM | CouldNotOpenFOM e) {
+         throw new RTIinternalError(e.name() + ": " + e.getMessage());
+      }
+   }
+
+   public final FederateHandle joinFederationExecution(String federateType, String federationName,
+      String[] additionalFomModules)
+      throws CouldNotCreateLogicalTimeFactory, FederationExecutionDoesNotExist, InconsistentFOM, InvalidFOM,
+      ErrorReadingFOM, CouldNotOpenFOM, SaveInProgress, RestoreInProgress, FederateAlreadyExecutionMember,
+      Unauthorized, NotConnected, CallNotAllowedFromWithinCallback, RTIinternalError {
+      Objects.requireNonNull(additionalFomModules, "additionalFomModules");
+      try {
+         return join(null, federateType, federationName, additionalFomModules);
+      } catch (FederateNameAlreadyInUse e) {
+         throw new RTIinternalError(e.name() + ": " + e.getMessage());
+      }
+   }
+
+   public final FederateHandle joinFederationExecution(String federateName, String federateType,
+      String federationName)
+      throws CouldNotCreateLogicalTimeFactory, FederateNameAlreadyInUse, FederationExecutionDoesNotExist,
+      SaveInProgress, RestoreInProgress, FederateAlreadyExecutionMember, Unauthorized, NotConnected,
+      CallNotAllowedFromWithinCallback, RTIinternalError {
+      Objects.requireNonNull(federateName, "federateName");
+      try {
+         return join(federateName, federateType, federationName, null);
+      } catch (InconsistentFOM | InvalidFOM | ErrorReadingFOM | CouldNotOpenFOM e) {
+         throw new RTIinternalError(e.name() + ": " + e.getMessage());
+      }
+   }
+
+   public final FederateHandle joinFederationExecution(String federateName, String federateType,
+      String federationName, String[] additionalFomModules)
+      throws CouldNotCreateLogicalTimeFactory, FederateNameAlreadyInUse, FederationExecutionDoesNotExist,
+      InconsistentFOM, InvalidFOM, ErrorReadingFOM, CouldNotOpenFOM, SaveInProgress, RestoreInProgress,
+      FederateAlreadyExecutionMember, Unauthorized, NotConnected, CallNotAllowedFromWithinCallback,
+      RTIinternalError {
+      Objects.requireNonNull(federateName, "federateName");
+      Objects.requireNonNull(additionalFomModules, "additionalFomModules");
+      return join(federateName, federateType, federationName, additionalFomModules);
+   }
+
+   private FederateHandle join(String federateName, String federateType, String federationName, String[] modules)
+      throws CouldNotCreateLogicalTimeFactory, FederateNameAlreadyInUse, FederationExecutionDoesNotExist,
+      InconsistentFOM, InvalidFOM, ErrorReadingFOM, CouldNotOpenFOM, SaveInProgress, RestoreInProgress,
+      FederateAlreadyExecutionMember, Unauthorized, NotConnected, CallNotAllowedFromWithinCallback,
+      RTIinternalError {
+      // Refused before a module file is read (12.8); without a connection nothing is read either.
+      if (inCallback()) {
+         throw new CallNotAllowedFromWithinCallback(
+            "Join Federation Execution cannot be invoked from within a callback");
+      }
+      Objects.requireNonNull(federateType, "federateType");
+      Objects.requireNonNull(federationName, "federationName");
+      byte[] moduleBytes = null;
+      if (modules != null) {
+         requireConnected();
+         ProtoWriter w = new ProtoWriter(1024);
+         for (FomModules.Module module : FomModules.foms(modules)) {
+            FomModules.put(w, 1, module);
+         }
+         moduleBytes = w.toByteArray();
+      }
+      byte[] result;
+      try {
+         result = Native.join(handle, federateName, federateType, federationName, moduleBytes);
+      } catch (NativeException e) {
+         RTIexception exception = Exceptions.create(e.name(), e.details());
+         raise(exception, CouldNotCreateLogicalTimeFactory.class);
+         raise(exception, FederateNameAlreadyInUse.class);
+         raise(exception, FederationExecutionDoesNotExist.class);
+         raise(exception, InconsistentFOM.class);
+         raise(exception, InvalidFOM.class);
+         raise(exception, ErrorReadingFOM.class);
+         raise(exception, CouldNotOpenFOM.class);
+         raise(exception, SaveInProgress.class);
+         raise(exception, RestoreInProgress.class);
+         raise(exception, FederateAlreadyExecutionMember.class);
+         raise(exception, Unauthorized.class);
+         raise(exception, NotConnected.class);
+         raise(exception, CallNotAllowedFromWithinCallback.class);
+         throw unexpected(e);
+      }
+      byte[] federate = null;
+      String timeName = "";
+      try {
+         ProtoReader r = new ProtoReader(result);
+         for (int field; (field = r.next()) != 0; ) {
+            if (field == 1) {
+               federate = Codec.data(r.message());
+            } else if (field == 2) {
+               timeName = r.string();
+            } else {
+               r.skip();
+            }
+         }
+         if (federate == null) {
+            throw new WireException("a join result without a federate handle");
+         }
+      } catch (WireException e) {
+         throw malformed(e);
+      }
+      LogicalTimeFactory<?, ?> factory = findTimeFactory(timeName);
+      if (factory == null) {
+         // The RTI considers the federate joined, but this ambassador cannot serve it: undo the join.
+         try {
+            Native.resign(handle, Enums.resignAction(ResignAction.NO_ACTION));
+         } catch (NativeException e) {
+            LOG.log(System.Logger.Level.WARNING, "could not resign after a join that cannot be used", e);
+         }
+         throw new CouldNotCreateLogicalTimeFactory("the federation execution uses the logical time implementation "
+            + timeName + ", and no LogicalTimeFactory with that name is registered as a service");
+      }
+      timeFactory = factory;
+      return new Handles.Federate(federate);
+   }
+
+   public final void resignFederationExecution(ResignAction resignAction)
+      throws InvalidResignAction, OwnershipAcquisitionPending, FederateOwnsAttributes, FederateNotExecutionMember,
+      NotConnected, CallNotAllowedFromWithinCallback, RTIinternalError {
+      if (inCallback()) {
+         throw new CallNotAllowedFromWithinCallback(
+            "Resign Federation Execution cannot be invoked from within a callback");
+      }
+      if (resignAction == null) {
+         throw new InvalidResignAction("the resign action is null");
+      }
+      try {
+         Native.resign(handle, Enums.resignAction(resignAction));
+      } catch (NativeException e) {
+         RTIexception exception = Exceptions.create(e.name(), e.details());
+         raise(exception, InvalidResignAction.class);
+         raise(exception, OwnershipAcquisitionPending.class);
+         raise(exception, FederateOwnsAttributes.class);
+         raise(exception, FederateNotExecutionMember.class);
+         raise(exception, NotConnected.class);
+         raise(exception, CallNotAllowedFromWithinCallback.class);
+         throw unexpected(e);
+      }
+   }
+
+   // ---- Callback delivery (10.57 to 10.60) ----
+
+   public final boolean evokeCallback(double approximateMinimumTimeInSeconds)
+      throws CallNotAllowedFromWithinCallback, RTIinternalError {
+      return evoke(approximateMinimumTimeInSeconds, 0.0, false);
+   }
+
+   public final boolean evokeMultipleCallbacks(double approximateMinimumTimeInSeconds,
+      double approximateMaximumTimeInSeconds)
+      throws CallNotAllowedFromWithinCallback, RTIinternalError {
+      return evoke(approximateMinimumTimeInSeconds, approximateMaximumTimeInSeconds, true);
+   }
+
+   private boolean evoke(double minimum, double maximum, boolean multiple)
+      throws CallNotAllowedFromWithinCallback, RTIinternalError {
+      if (inCallback()) {
+         throw new CallNotAllowedFromWithinCallback("Evoke Callback cannot be invoked from within a callback");
+      }
+      Connection connection = current.get();
+      if (connection != null && connection.immediate) {
+         // Without effect in the HLA_IMMEDIATE model: the thread of the connection delivers.
+         return false;
+      }
+      try {
+         return multiple
+            ? Native.evokeMultipleCallbacks(handle, minimum, maximum)
+            : Native.evokeCallback(handle, minimum);
+      } catch (NativeException e) {
+         RTIexception exception = Exceptions.create(e.name(), e.details());
+         raise(exception, CallNotAllowedFromWithinCallback.class);
+         throw unexpected(e);
+      }
+   }
+
+   public final void enableCallbacks() throws SaveInProgress, RestoreInProgress, RTIinternalError {
+      try {
+         Native.enableCallbacks(handle);
+      } catch (NativeException e) {
+         RTIexception exception = Exceptions.create(e.name(), e.details());
+         raise(exception, SaveInProgress.class);
+         raise(exception, RestoreInProgress.class);
+         throw unexpected(e);
+      }
+   }
+
+   public final void disableCallbacks() throws SaveInProgress, RestoreInProgress, RTIinternalError {
+      try {
+         Native.disableCallbacks(handle);
+      } catch (NativeException e) {
+         RTIexception exception = Exceptions.create(e.name(), e.details());
+         raise(exception, SaveInProgress.class);
+         raise(exception, RestoreInProgress.class);
+         throw unexpected(e);
+      }
+   }
+
+   /** The body of the thread of a connection in the HLA_IMMEDIATE model. */
+   private void deliverImmediately(Connection connection) {
+      while (true) {
+         synchronized (connection) {
+            while (connection.paused && !connection.ended) {
+               try {
+                  connection.wait();
+               } catch (InterruptedException e) {
+                  // Only the end of the connection stops this thread.
+               }
+            }
+            if (connection.ended) {
+               return;
+            }
+         }
+         try {
+            Native.evokeMultipleCallbacks(handle, SLICE, SLICE);
+         } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "the callback thread of an RTI ambassador stops", e);
+            end(connection);
+            return;
+         }
+      }
+   }
+
+   /**
+    * Called by the native library, inside Evoke Callback or Evoke Multiple Callbacks, with one callback
+    * request of the connection {@code connectionId}.
+    *
+    * @return null when the federate ambassador returned, else the description of its failure, which the
+    *         RTI is told as {@code FederateInternalError}. Nothing is ever thrown into the native library.
+    */
+   final String deliver(long connectionId, byte[] request) {
+      Connection connection = connections.get(connectionId);
+      if (connection == null) {
+         return "the connection of this callback has ended";
+      }
+      boolean lost = false;
+      deliveringConnection = connection;
+      deliveringThread = Thread.currentThread();
+      try {
+         ProtoReader reader = new ProtoReader(request);
+         int field = reader.next();
+         if (field == 0) {
+            return "callback request without an alternative";
+         }
+         lost = field == CallbackDispatcher.CONNECTION_LOST;
+         CallbackDispatcher.dispatch(this, connection.federate, field, reader.message());
+         return null;
+      } catch (FederateInternalError e) {
+         LOG.log(System.Logger.Level.WARNING, "a callback failed", e);
+         return text(e.getMessage());
+      } catch (Throwable e) {
+         LOG.log(System.Logger.Level.WARNING, "a callback failed", e);
+         return e.toString();
+      } finally {
+         deliveringThread = null;
+         deliveringConnection = null;
+         if (lost) {
+            // The connection is over, whether the RTI or the library reported it (4.4).
+            end(connection);
+         }
+      }
+   }
+
+   // ---- The factories and the other API-specific services ----
+
+   public final AttributeHandleFactory getAttributeHandleFactory() throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return attributeHandles;
+   }
+
+   public final AttributeHandleSetFactory getAttributeHandleSetFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.ATTRIBUTE_SETS;
+   }
+
+   public final AttributeHandleValueMapFactory getAttributeHandleValueMapFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.ATTRIBUTE_VALUES;
+   }
+
+   public final AttributeSetRegionSetPairListFactory getAttributeSetRegionSetPairListFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.REGION_PAIRS;
+   }
+
+   public final DimensionHandleFactory getDimensionHandleFactory() throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return dimensionHandles;
+   }
+
+   public final DimensionHandleSetFactory getDimensionHandleSetFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.DIMENSION_SETS;
+   }
+
+   public final FederateHandleFactory getFederateHandleFactory() throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return federateHandles;
+   }
+
+   public final FederateHandleSetFactory getFederateHandleSetFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.FEDERATE_SETS;
+   }
+
+   public final InteractionClassHandleFactory getInteractionClassHandleFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return interactionClassHandles;
+   }
+
+   public final InteractionClassHandleSetFactory getInteractionClassHandleSetFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.INTERACTION_CLASS_SETS;
+   }
+
+   public final ObjectClassHandleFactory getObjectClassHandleFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return objectClassHandles;
+   }
+
+   public final ObjectInstanceHandleFactory getObjectInstanceHandleFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return objectInstanceHandles;
+   }
+
+   public final ParameterHandleFactory getParameterHandleFactory() throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return parameterHandles;
+   }
+
+   public final ParameterHandleValueMapFactory getParameterHandleValueMapFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.PARAMETER_VALUES;
+   }
+
+   public final RegionHandleSetFactory getRegionHandleSetFactory() throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return Containers.REGION_SETS;
+   }
+
+   public final TransportationTypeHandleFactory getTransportationTypeHandleFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return transportationTypeHandles;
+   }
+
+   public final RegionHandleFactory getRegionHandleFactory() throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return regionHandles;
+   }
+
+   public final MessageRetractionHandleFactory getMessageRetractionHandleFactory()
+      throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      return messageRetractionHandles;
+   }
+
+   /** The version of the standard this API implements. */
+   public final String getHLAversion() {
+      return Native.hlaVersion();
+   }
+
+   /** The logical time implementation of the federation execution the federate is joined to. */
+   public final LogicalTimeFactory<?, ?> getTimeFactory() throws FederateNotExecutionMember, NotConnected {
+      requireJoined();
+      LogicalTimeFactory<?, ?> factory = timeFactory;
+      if (factory == null) {
+         throw new FederateNotExecutionMember("not joined to a federation execution");
+      }
+      return factory;
+   }
+
+   /** Get Transportation Type Handle (10.21), implemented by the generated subclass. */
+   public abstract TransportationTypeHandle getTransportationTypeHandle(String transportationTypeName)
+      throws InvalidTransportationName, FederateNotExecutionMember, NotConnected, RTIinternalError;
+
+   /** The handle of one of the two transportation types every RTI has (12.11.6.19). */
+   final TransportationTypeHandle standardTransportationType(String name) throws RTIinternalError {
+      try {
+         return getTransportationTypeHandle(name);
+      } catch (InvalidTransportationName | FederateNotExecutionMember | NotConnected e) {
+         throw new RTIinternalError(e.name() + ": " + e.getMessage());
+      }
+   }
+}

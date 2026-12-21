@@ -74,6 +74,8 @@
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.7.0</version>
         <configuration>
+          <!-- The virtual machine checks every use of the native interface during the tests. -->
+          <argLine>-Xcheck:jni</argLine>
           <systemPropertyVariables>
             <microrti.project.version>${project.version}</microrti.project.version>
             <microrti.project.directory>${project.basedir}</microrti.project.directory>
