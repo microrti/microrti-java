@@ -1,9 +1,10 @@
 # Cross vectors of the standardized logical time types: what the MicroRTI Rust client answers.
 #
-# Produced by a small program that calls the published crate microrti-core 0.7.0 on the operands
-# below, taken two by two: TimeKind::decode_time and decode_interval, LogicalTime::checked_add,
-# checked_sub, distance, cmp, is_initial and is_final, LogicalTimeInterval::checked_add, checked_sub,
-# cmp, is_zero and is_epsilon. Regenerate the file instead of editing it.
+# Printed by the program `time` of tools/rust-vectors, which calls the Rust crate microrti-core
+# 0.7.0 on the operands below, taken two by two: TimeKind::decode_time and decode_interval,
+# LogicalTime::checked_add, checked_sub, distance, cmp, is_initial and is_final,
+# LogicalTimeInterval::checked_add, checked_sub, cmp, is_zero and is_epsilon. Make the file again
+# instead of editing it: tools/rust-vectors/Cargo.toml says how.
 #
 # <representation> <operation> <operands> = <outcome>
 # An operand is an encoded value in hexadecimal. An outcome is an encoded value, true, false, less,

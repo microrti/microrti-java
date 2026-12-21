@@ -21,6 +21,7 @@ repository encodes and decodes the Federate Protocol messages in Java and carrie
 | `.../internal/Codec.java`, `Containers.java`, `ConveyedRegion.java`, `FomModules.java`, `Handle.java`, `wire/` | conversions, collections, module designators, the protobuf wire format |
 | `.../internal/time/`, `.../internal/encoding/` | the logical times and the encoding helpers, in Java |
 | `examples/` | programs a user runs from their source file; the tests run them too |
+| `tools/rust-vectors/` | prints the cross vectors of the tests (`rust-vectors.txt`) with the Rust crates of MicroRTI; its `Cargo.toml` says how |
 
 ## Commands
 

@@ -1,5 +1,6 @@
-//! Prints the file `rust-vectors.txt`: values encoded by the Rust crate `microrti-encoding`, which the
-//! tests of the Java client must encode to the same octets (`CrossVectorsTest`).
+//! Prints the file `rust-vectors.txt` of the encoding helpers: values encoded by the Rust crate
+//! `microrti-encoding`, which the tests of the Java client must encode to the same octets
+//! (`CrossVectorsTest`). `Cargo.toml` says how to run it.
 //!
 //! Each vector is built with the dynamic containers of the crate, the counterpart of the elements of the
 //! Java API. A vector added here needs its counterpart in `CrossVectorsTest`, which fails until it has one.
@@ -330,11 +331,8 @@ fn main() {
     println!("# Encodings made by the Rust crate microrti-encoding {CRATE_VERSION}, to which the Java elements are");
     println!("# compared octet for octet (CrossVectorsTest).");
     println!("#");
-    println!("# Made by the program of the directory rust-vectors, next to this file. To make the file again:");
-    println!("# copy that directory out of the repository, then in the copy:");
-    println!("#     cargo run --quiet > rust-vectors.txt");
-    println!("# and put the result back here. It needs a Rust toolchain and the crates of crates.io named in");
-    println!("# its Cargo.toml.");
+    println!("# Printed by the program `encoding` of tools/rust-vectors. Make the file again instead of editing");
+    println!("# it: tools/rust-vectors/Cargo.toml says how.");
     println!("#");
     println!("# One vector per line: name, octet boundary, \"=\", the octets in hexadecimal.");
     basic_representations();
