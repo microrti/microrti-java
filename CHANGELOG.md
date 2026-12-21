@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- A tag `vX.Y.Z` publishes the version on Maven Central without a person: the release workflow sends the
+  tried and signed files to the Central Portal, which publishes them once validated (`docs/RELEASING.md`).
+
 ## [0.1.0] - 2026-12-21
 
 The first version, for Java 11 or newer, on top of the Rust crates 0.7.1 of MicroRTI (`microrti-client`,

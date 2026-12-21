@@ -2,7 +2,8 @@
 
 A version of `org.microrti:microrti` is one jar that holds the native library of eight platforms, with its
 sources jar, its javadoc jar and its POM, all signed, sent to Maven Central through the
-[Central Portal](https://central.sonatype.com). The release workflow sends them; a person publishes them.
+[Central Portal](https://central.sonatype.com). Pushing the tag is the decision: the release workflow tries
+everything, sends the files, and the Portal publishes them once it has validated them, with nobody to click.
 A version published on Maven Central can never be changed or removed.
 
 The jar runs with Java 11 or newer on:
@@ -25,8 +26,7 @@ The jar runs with Java 11 or newer on:
 4. In the settings of the GitHub repository, *Environments*: an environment named `maven-central`, created
    **before the first tag** (a tag that names an environment that does not exist creates it without any
    protection), with
-   * *Required reviewers*: the maintainer;
-   * *Deployment branches and tags*: selected tags, `v*`;
+   * *Deployment branches and tags*: selected tags, `v*` (no required reviewer: a tag publishes);
    * four **environment** secrets (not repository secrets): `MAVEN_CENTRAL_USERNAME` and
      `MAVEN_CENTRAL_PASSWORD` (the user token), `MAVEN_GPG_KEY` (the armored private key) and
      `MAVEN_GPG_PASSPHRASE`.
@@ -53,15 +53,14 @@ release): move them to the release of the crates when it exists.
 5. **Workflow.** The release workflow checks that the tag, the POM and the crate have the same version and
    that the changelog has its section; builds the eight libraries; assembles the jar and runs the tests on
    it; tries it with a JDK alone on Linux, macOS and Windows (x86-64 and ARM64), on AlmaLinux 8 and on
-   Alpine Linux; rehearses the signed bundle with a throwaway key. Then the job *send the bundle to the
-   Central Portal* waits for a reviewer of the environment `maven-central`.
-6. **Approval.** Approve the job. It rebuilds the jars, checks that they are the tried ones byte for byte,
-   signs them with the key of the project and sends the bundle to the Portal, which validates it. Nothing
-   is published: the POM sets `autoPublish` to false.
-7. **Publication.** On the page of deployments of the Portal, the deployment named `microrti X.Y.Z` is
-   *Validated*. Look at its files, then *Publish*. Or *Drop* it: nothing was published, so the tag can be
-   deleted and made again on a fixed commit. Maven Central shows a published version some minutes to some
-   hours later.
+   Alpine Linux; rehearses the signed bundle with a throwaway key. If any of that fails, nothing is sent:
+   fix, delete the tag and tag again.
+6. **Sending.** The job *send the bundle to the Central Portal* rebuilds the jars, checks that they are the
+   tried ones byte for byte, signs them with the key of the project and sends the bundle to the Portal. The
+   POM sets `autoPublish` to true: the Portal publishes the deployment `microrti X.Y.Z` as soon as it has
+   validated it. From then on the version is permanent.
+7. **Publication.** Maven Central shows the version some minutes to some hours later
+   (`https://repo1.maven.org/maven2/org/microrti/microrti/X.Y.Z/`).
 8. **After.** `pom.xml` and `native/Cargo.toml` go to the next version (`X.Y.Z+1-SNAPSHOT` and
    `X.Y.Z+1`), the changelog gets a new `## [Unreleased]`.
 

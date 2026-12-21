@@ -5,7 +5,7 @@
 
   <groupId>org.microrti</groupId>
   <artifactId>microrti</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1-SNAPSHOT</version>
   <packaging>jar</packaging>
 
   <name>MicroRTI for Java</name>
@@ -318,7 +318,7 @@
     <profile>
       <!-- What Maven Central asks for besides the jar: the sources, the documentation, a signature of
            every file. `./mvnw -Prelease -Dgpg.skip verify` makes the three jars without signing;
-           `deploy` sends them to the Central Portal, where a person publishes them (docs/RELEASING.md). -->
+           `deploy` sends them to the Central Portal, which publishes them (docs/RELEASING.md). -->
       <id>release</id>
       <build>
         <plugins>
@@ -383,8 +383,8 @@
             <extensions>true</extensions>
             <configuration>
               <publishingServerId>central</publishingServerId>
-              <!-- The files are sent and validated; publishing them stays a decision taken on the Portal. -->
-              <autoPublish>false</autoPublish>
+              <!-- The files are sent, validated, then published without a person (docs/RELEASING.md). -->
+              <autoPublish>true</autoPublish>
               <waitUntil>validated</waitUntil>
               <deploymentName>${project.artifactId} ${project.version}</deploymentName>
             </configuration>
