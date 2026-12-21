@@ -53,15 +53,15 @@ class StringsTest {
     */
    @Test
    void aCharacterThatIsNotAsciiIsRefusedWhereItIsGiven() {
-      EncoderException created = assertThrows(EncoderException.class, () -> factory.createHLAASCIIstring("café"));
+      EncoderException created = assertThrows(EncoderException.class, () -> factory.createHLAASCIIstring("caf\u00e9"));
       assertEquals(
          "invalid value for HLAASCIIstring: the character at index 3 (U+00E9) is not an ASCII character",
          created.getMessage());
-      assertThrows(EncoderException.class, () -> factory.createHLAASCIIstring("😀"));
+      assertThrows(EncoderException.class, () -> factory.createHLAASCIIstring("\ud83d\ude00"));
       assertThrows(EncoderException.class, () -> factory.createHLAASCIIstring("\u0080"));
 
       HLAASCIIstring text = factory.createHLAASCIIstring("kept");
-      assertThrows(EncoderException.class, () -> text.setValue("naïve"));
+      assertThrows(EncoderException.class, () -> text.setValue("na\u00efve"));
       assertEquals("kept", text.getValue());
       Checks.assertOctets(octets(0, 0, 0, 4, 'k', 'e', 'p', 't'), text.toByteArray(), "the value before the refusal");
 
@@ -83,27 +83,27 @@ class StringsTest {
    void unicodeStrings() throws DecoderException {
       check(factory.createHLAunicodeString(""), () -> factory.createHLAunicodeString("other"), 4, octets(0, 0, 0, 0));
       check(factory.createHLAunicodeString(), () -> factory.createHLAunicodeString("other"), 4, octets(0, 0, 0, 0));
-      check(factory.createHLAunicodeString("Hé"), factory::createHLAunicodeString, 4,
+      check(factory.createHLAunicodeString("H\u00e9"), factory::createHLAunicodeString, 4,
          octets(0, 0, 0, 2, 0, 0x48, 0, 0xe9));
-      check(factory.createHLAunicodeString("€"), factory::createHLAunicodeString, 4, octets(0, 0, 0, 1, 0x20, 0xac));
+      check(factory.createHLAunicodeString("\u20ac"), factory::createHLAunicodeString, 4, octets(0, 0, 0, 1, 0x20, 0xac));
       // A character outside the Basic Multilingual Plane is a surrogate pair; the count is in code units.
-      check(factory.createHLAunicodeString("a😀"), factory::createHLAunicodeString, 4,
+      check(factory.createHLAunicodeString("a\ud83d\ude00"), factory::createHLAunicodeString, 4,
          octets(0, 0, 0, 3, 0, 0x61, 0xd8, 0x3d, 0xde, 0x00));
-      check(factory.createHLAunicodeString("𐀀􏿿"), factory::createHLAunicodeString, 4,
+      check(factory.createHLAunicodeString("\ud800\udc00\udbff\udfff"), factory::createHLAunicodeString, 4,
          octets(0, 0, 0, 4, 0xd8, 0x00, 0xdc, 0x00, 0xdb, 0xff, 0xdf, 0xff));
       // A byte order mark is an ordinary character, kept where it is.
-      check(factory.createHLAunicodeString("﻿x"), factory::createHLAunicodeString, 4,
+      check(factory.createHLAunicodeString("\ufeffx"), factory::createHLAunicodeString, 4,
          octets(0, 0, 0, 2, 0xfe, 0xff, 0, 0x78));
       // U+FFFE and U+FFFF are not surrogates.
-      check(factory.createHLAunicodeString("￾￿\u0000"), factory::createHLAunicodeString, 4,
+      check(factory.createHLAunicodeString("\ufffe\uffff\u0000"), factory::createHLAunicodeString, 4,
          octets(0, 0, 0, 3, 0xff, 0xfe, 0xff, 0xff, 0, 0));
 
       HLAunicodeString text = factory.createHLAunicodeString();
       assertEquals("", text.getValue());
-      assertSame(text, text.setValue("été"));
-      assertEquals("été", text.getValue());
+      assertSame(text, text.setValue("\u00e9t\u00e9"));
+      assertEquals("\u00e9t\u00e9", text.getValue());
       assertEquals(10, text.getEncodedLength());
-      assertEquals("a😀", text.decode(octets(0, 0, 0, 3, 0, 0x61, 0xd8, 0x3d, 0xde, 0x00)).getValue());
+      assertEquals("a\ud83d\ude00", text.decode(octets(0, 0, 0, 3, 0, 0x61, 0xd8, 0x3d, 0xde, 0x00)).getValue());
       assertEquals(1, text.getValue().codePointCount(1, 3));
       assertEquals("", text.decode(octets(0, 0, 0, 0)).getValue());
       assertEquals("HLAunicodeString(x)", factory.createHLAunicodeString("x").toString());

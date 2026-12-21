@@ -244,10 +244,10 @@ class CrossVectorsTest {
       vector("ascii_string_empty", () -> factory.createHLAASCIIstring(""), () -> factory.createHLAASCIIstring("other"));
       vector("ascii_string", () -> factory.createHLAASCIIstring("HLA"), factory::createHLAASCIIstring);
       vector("unicode_string_empty", () -> factory.createHLAunicodeString(""), () -> factory.createHLAunicodeString("other"));
-      vector("unicode_string", () -> factory.createHLAunicodeString("Hé"), factory::createHLAunicodeString);
-      vector("unicode_string_outside_the_bmp", () -> factory.createHLAunicodeString("a😀"),
+      vector("unicode_string", () -> factory.createHLAunicodeString("H\u00e9"), factory::createHLAunicodeString);
+      vector("unicode_string_outside_the_bmp", () -> factory.createHLAunicodeString("a\ud83d\ude00"),
          factory::createHLAunicodeString);
-      vector("unicode_string_with_byte_order_mark", () -> factory.createHLAunicodeString("﻿x"),
+      vector("unicode_string_with_byte_order_mark", () -> factory.createHLAunicodeString("\ufeffx"),
          factory::createHLAunicodeString);
       vector("opaque_data_empty", () -> factory.createHLAopaqueData(new byte[0]), () -> factory.createHLAopaqueData(octets(9)));
       vector("opaque_data", () -> factory.createHLAopaqueData(octets(1, 2, 3)), factory::createHLAopaqueData);

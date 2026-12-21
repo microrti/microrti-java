@@ -295,7 +295,7 @@ class SimpleElementsTest {
       HLAunicodeChar unit = factory.createHLAunicodeChar();
       assertSame(unit, unit.setValue((short) 0xd83d));
       assertEquals((short) 0xd83d, unit.getValue());
-      assertEquals('é', (char) unit.decode(octets(0x00, 0xe9)).getValue());
+      assertEquals('\u00e9', (char) unit.decode(octets(0x00, 0xe9)).getValue());
 
       HLAbyte plain = factory.createHLAbyte();
       assertSame(plain, plain.setValue((byte) -1));
