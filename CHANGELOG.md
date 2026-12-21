@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- `docs/CONFORMANCE.md`: what the library claims and its limits, the choices it made where the standard or
+  its Java API leave room, each with its clause, its reason and the test that proves it, its known
+  deviations and the inconsistencies of the Java API noticed on the way. A test fails when the page cites a
+  test that no longer exists.
+
 ### Changed
 
 - A tag `vX.Y.Z` publishes the version on Maven Central without a person: the release workflow sends the

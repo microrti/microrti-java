@@ -1,6 +1,7 @@
 package org.microrti.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -223,5 +224,49 @@ class ServiceReflectionTest {
          mock.takeRequests();
       }
       assertTrue(raised > 1000, "exceptions raised: " + raised);
+   }
+
+   /**
+    * A null argument of a generated service is a {@code NullPointerException} that names it, raised before
+    * anything is sent, except where the library gives null a meaning: a null tag is the empty tag, and a null
+    * logical time or lookahead is sent as no time at all, for the RTI to refuse with the exception of the
+    * signature that has precedence (1.6). The standard API says nothing of null arguments.
+    */
+   @Test
+   void aNullArgumentIsRefusedByNameBeforeAnythingIsSentUnlessItIsATagOrATime() throws Exception {
+      int refused = 0;
+      int sent = 0;
+      for (Method method : RTIambassador.class.getDeclaredMethods()) {
+         String request = REQUESTS.get(signature(method));
+         if (request == null) {
+            continue;
+         }
+         Class<?>[] types = method.getParameterTypes();
+         for (int index = 0; index < types.length; index++) {
+            if (types[index].isPrimitive()) {
+               continue;
+            }
+            Object[] arguments = arguments(method);
+            arguments[index] = null;
+            String what = signature(method) + ", argument " + index + " null";
+            boolean meaningful = types[index] == byte[].class || types[index] == LogicalTime.class
+               || types[index] == LogicalTimeInterval.class;
+            try {
+               method.invoke(mock.rti, arguments);
+               assertTrue(meaningful, what + " was accepted");
+               assertEquals(Collections.singletonList(request), mock.takeRequests(), what);
+               sent++;
+            } catch (InvocationTargetException e) {
+               assertFalse(meaningful, what + ": " + e.getCause());
+               assertSame(NullPointerException.class, e.getCause().getClass(), what);
+               String name = e.getCause().getMessage();
+               assertTrue(name != null && name.matches("[a-z][A-Za-z0-9]*"), what + ": the message is " + name);
+               assertEquals(Collections.emptyList(), mock.takeRequests(), what + ": nothing is sent");
+               refused++;
+            }
+         }
+      }
+      assertTrue(refused > 200, "null arguments refused: " + refused);
+      assertTrue(sent > 30, "null tags and times sent: " + sent);
    }
 }

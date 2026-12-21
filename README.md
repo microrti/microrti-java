@@ -114,6 +114,10 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
 
 ## What the standard leaves to the library
 
+The main choices, in short. Every choice with its clause, its reason and the test that proves it, the limits,
+the known deviations and the inconsistencies of the Java API noticed on the way are in
+[`docs/CONFORMANCE.md`](docs/CONFORMANCE.md).
+
 * **FOM module designators.** The strings given to Create and Join Federation Execution are file paths or
   URIs (12.11.5.1). A path, a `file:` URI and a `jar:` URL (a resource of the class path) name a file of
   the federate: the library reads it and sends its content, which every RTI accepts; a ZIP archive is sent

@@ -362,6 +362,27 @@ class FederationTest {
       assertEquals(car, watcher.await("removeObjectInstance").argument(0));
    }
 
+   /** A null user-supplied tag is the empty tag (12.11.6.6 says nothing of null); a delivered tag is never null. */
+   @Test
+   void aNullTagIsTheEmptyTag() throws Exception {
+      Federate owner = join("owner", CallbackModel.HLA_EVOKED);
+      Federate watcher = join("watcher", CallbackModel.HLA_EVOKED);
+      Fleet fleet = new Fleet(owner.rti);
+      owner.rti.publishObjectClassAttributes(fleet.vehicle, fleet.attributes(fleet.name));
+      owner.rti.publishInteractionClass(fleet.hail);
+      watcher.rti.subscribeObjectClassAttributes(fleet.vehicle, fleet.attributes(fleet.name));
+      watcher.rti.subscribeInteractionClass(fleet.hail);
+      ObjectInstanceHandle car = owner.rti.registerObjectInstance(fleet.vehicle);
+      assertEquals(car, watcher.await("discoverObjectInstance").argument(0));
+
+      owner.rti.updateAttributeValues(car, fleet.values(fleet.name, "untagged"), null);
+      assertArrayEquals(new byte[0], watcher.await("reflectAttributeValues").<byte[]>argument(2));
+      owner.rti.sendInteraction(fleet.hail, fleet.parameters(fleet.text, "untagged"), null);
+      assertArrayEquals(new byte[0], watcher.await("receiveInteraction").<byte[]>argument(2));
+      owner.rti.deleteObjectInstance(car, null);
+      assertArrayEquals(new byte[0], watcher.await("removeObjectInstance").<byte[]>argument(1));
+   }
+
    // ---- Clause 7: ownership management ----
 
    @ParameterizedTest
@@ -557,6 +578,42 @@ class FederationTest {
       assertThrows(RegionInUseForUpdateOrSubscription.class, () -> receiver.rti.deleteRegion(near));
       sender.rti.deleteRegion(inside);
       assertThrows(InvalidRegion.class, () -> sender.rti.deleteRegion(inside));
+   }
+
+   /**
+    * The library answers Get Range Bounds and Get Dimension Handle Set of a conveyed region itself, without
+    * knowing of a save in progress, while the RTI refuses them for a region of the federate (10.26, 10.27). A
+    * known deviation, written in {@code docs/CONFORMANCE.md}; this test fails when it is corrected.
+    */
+   @Test
+   void aConveyedRegionIsReadEvenDuringASave() throws Exception {
+      Federate sender = join("sender", CallbackModel.HLA_EVOKED);
+      Federate receiver = join("receiver", CallbackModel.HLA_EVOKED);
+      Fleet sending = new Fleet(sender.rti);
+      Fleet receiving = new Fleet(receiver.rti);
+      RegionHandle near = receiving.region(10, 20);
+      receiver.rti.setConveyRegionDesignatorSetsSwitch(true);
+      receiver.rti.subscribeInteractionClassWithRegions(receiving.hail, receiving.regions(near));
+      sender.rti.publishInteractionClass(sending.hail);
+      sender.rti.sendInteractionWithRegions(sending.hail, sending.parameters(sending.text, "inside"),
+         sending.regions(sending.region(15, 16)), new byte[0]);
+      RegionHandle copy = receiver.await("receiveInteraction").<RegionHandleSet>argument(5).iterator().next();
+
+      sender.rti.requestFederationSave("during");
+      for (Federate federate : Arrays.asList(sender, receiver)) {
+         federate.await("initiateFederateSave");
+      }
+      assertThrows(SaveInProgress.class, () -> receiver.rti.getRangeBounds(near, receiving.sector));
+      assertThrows(SaveInProgress.class, () -> receiver.rti.getDimensionHandleSet(near));
+      assertEquals(new RangeBounds(15, 16), receiver.rti.getRangeBounds(copy, receiving.sector));
+      assertEquals(Collections.singleton(receiving.sector), receiver.rti.getDimensionHandleSet(copy));
+      for (Federate federate : Arrays.asList(sender, receiver)) {
+         federate.rti.federateSaveBegun();
+         federate.rti.federateSaveComplete();
+      }
+      for (Federate federate : Arrays.asList(sender, receiver)) {
+         federate.await("federationSaved");
+      }
    }
 
    @Test
