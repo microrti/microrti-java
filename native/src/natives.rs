@@ -12,7 +12,10 @@ use jni::sys::{jboolean, jdouble, jint, jlong};
 use jni::{Env, NativeMethod, native_method};
 use microrti_client::embedded::{EmbeddedRti, FomUrlPolicy, RtiConfig};
 use microrti_client::proto;
-use microrti_client::{Credentials, FomModule, HLA_VERSION, ResignAction, RtiConfiguration, RtiError};
+use microrti_client::testing::MockLink;
+use microrti_client::{
+    Credentials, FomModule, HLA_VERSION, ResignAction, RtiConfiguration, RtiError, request_name,
+};
 use prost::Message;
 
 use crate::ambassador::{AMBASSADORS, Ambassador, Source};
@@ -57,6 +60,13 @@ pub const METHODS: &[NativeMethod] = &[
     native!(embedded_fom_url_policy(embedded: jlong) -> JString),
     native!(embedded_set_fom_url_timeout(embedded: jlong, timeout: jdouble)),
     native!(embedded_fom_url_timeout(embedded: jlong) -> jdouble),
+    native!(mock_new() -> jlong),
+    native!(mock_push_reply(ambassador: jlong, response: jbyte[])),
+    native!(mock_push_exception(ambassador: jlong, name: JString, details: JString)),
+    native!(mock_push_callback(ambassador: jlong, request: jbyte[])),
+    native!(mock_lose_connection(ambassador: jlong, fault: JString)),
+    native!(mock_take_requests(ambassador: jlong) -> JString),
+    native!(mock_callback_responses(ambassador: jlong) -> jbyte[]),
     native!(live_ambassadors() -> jint),
     native!(live_embedded() -> jint),
 ];
@@ -374,6 +384,90 @@ fn embedded_fom_url_timeout<'local>(
     embedded: jlong,
 ) -> Outcome<jdouble> {
     Ok(EMBEDDED.get(embedded)?.fom_url_reader().timeout().as_secs_f64())
+}
+
+// ---- For the tests of the Java side: an RTI ambassador on a scripted link ----
+
+fn mock_new<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<jlong> {
+    Ok(AMBASSADORS.insert(Ambassador::new(Source::Mock(MockLink::new()))))
+}
+
+fn mock_push_reply<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+    response: JByteArray<'local>,
+) -> Outcome<()> {
+    let ambassador = AMBASSADORS.get(ambassador)?;
+    let response: proto::CallResponse = decode(&env.convert_byte_array(&response)?, "call response")?;
+    ambassador.mock()?.push_raw_reply(response);
+    Ok(())
+}
+
+fn mock_push_exception<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+    name: JString<'local>,
+    details: JString<'local>,
+) -> Outcome<()> {
+    let ambassador = AMBASSADORS.get(ambassador)?;
+    let name = text(env, &name, "the exception name")?;
+    let details = text(env, &details, "the details")?;
+    ambassador.mock()?.push_exception(&name, &details);
+    Ok(())
+}
+
+fn mock_push_callback<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+    request: JByteArray<'local>,
+) -> Outcome<()> {
+    let ambassador = AMBASSADORS.get(ambassador)?;
+    let request: proto::CallbackRequest = decode(&env.convert_byte_array(&request)?, "callback request")?;
+    ambassador.mock()?.push_raw_callback(request);
+    Ok(())
+}
+
+fn mock_lose_connection<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+    fault: JString<'local>,
+) -> Outcome<()> {
+    let ambassador = AMBASSADORS.get(ambassador)?;
+    let fault = text(env, &fault, "the fault description")?;
+    ambassador.mock()?.lose_connection(&fault);
+    Ok(())
+}
+
+/// The names of the request messages received since the last time, one per line.
+fn mock_take_requests<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<JString<'local>> {
+    let ambassador = AMBASSADORS.get(ambassador)?;
+    let names: Vec<&str> = ambassador.mock()?.take_requests().iter().map(request_name).collect();
+    Ok(JString::from_str(env, names.join("\n"))?)
+}
+
+/// The callback responses received so far, each a serialized `CallbackResponse` after its length on four
+/// bytes, big endian.
+fn mock_callback_responses<'local>(
+    env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<JByteArray<'local>> {
+    let ambassador = AMBASSADORS.get(ambassador)?;
+    let mut bytes = Vec::new();
+    for (_, response) in ambassador.mock()?.callback_responses() {
+        let message = proto::CallbackResponse { callback_response: Some(response) }.encode_to_vec();
+        bytes.extend_from_slice(&u32::try_from(message.len()).unwrap_or(u32::MAX).to_be_bytes());
+        bytes.extend_from_slice(&message);
+    }
+    Ok(env.byte_array_from_slice(&bytes)?)
 }
 
 // ---- For the tests of release ----

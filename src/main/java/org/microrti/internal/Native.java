@@ -122,6 +122,32 @@ final class Native {
    /** The time limit, in seconds, of the modules named by URL of one service invocation. */
    static native double embeddedFomUrlTimeout(long embedded);
 
+   // ---- For the tests: an RTI ambassador on a scripted link ----
+
+   /**
+    * A new RTI ambassador whose Connect uses a scripted link: it answers every call with an empty success
+    * response and records the requests. For the tests of this library; it serves one connection.
+    */
+   static native long mockNew();
+
+   /** Scripts a serialized {@code CallResponse} as the response to the next call. */
+   static native void mockPushReply(long ambassador, byte[] response);
+
+   /** Scripts an exception as the response to the next call. */
+   static native void mockPushException(long ambassador, String name, String details);
+
+   /** Queues a serialized {@code CallbackRequest} as if the RTI had sent it. */
+   static native void mockPushCallback(long ambassador, byte[] request);
+
+   /** Simulates a fault of the connection. */
+   static native void mockLoseConnection(long ambassador, String fault);
+
+   /** The names of the request messages received since the last time, one per line. */
+   static native String mockTakeRequests(long ambassador);
+
+   /** The callback responses received so far: each a {@code CallbackResponse} after its length on 4 bytes. */
+   static native byte[] mockCallbackResponses(long ambassador);
+
    // ---- For the tests of release ----
 
    /** How many RTI ambassadors the library holds. */

@@ -13,6 +13,7 @@ use jni::{JavaVM, jni_sig, jni_str};
 use microrti_client::embedded::EmbeddedRti;
 use microrti_client::proto::call_request::CallRequest as Call;
 use microrti_client::proto::{CallRequest, CallResponse};
+use microrti_client::testing::MockLink;
 use microrti_client::{
     Callback, CallbackFn, CallbackModel, CallbackResult, ConfigurationResult, ConfigurationUsage, Credentials,
     ExceptionKind, FederateInternalError, FomModule, JoinResult, LinkCallback, LinkError, LinkFactory,
@@ -35,6 +36,8 @@ pub enum Source {
     Global,
     /// One RTI inside the process, whatever the RTI address.
     Embedded(EmbeddedRti),
+    /// A scripted link, for the tests of the Java side: it serves one connection.
+    Mock(Arc<MockLink>),
 }
 
 /// Opens the link of a Connect and keeps it for the direct calls.
@@ -47,6 +50,7 @@ impl LinkFactory for Connector {
     fn open(&self, configuration: &RtiConfiguration) -> Result<Arc<dyn RtiLink>, LinkError> {
         let link = match &self.source {
             Source::Embedded(embedded) => embedded.open(configuration)?,
+            Source::Mock(link) => Arc::clone(link) as Arc<dyn RtiLink>,
             Source::Global => {
                 let scheme = scheme(configuration.rti_address());
                 if scheme.as_deref() == Some(SHARED_SCHEME) && !registered(SHARED_SCHEME) {
@@ -123,14 +127,24 @@ fn not_connected(details: impl Into<String>) -> RtiError {
 pub struct Ambassador {
     rti: RtiAmbassador,
     link: LinkSlot,
+    mock: Option<Arc<MockLink>>,
 }
 
 impl Ambassador {
     /// A new ambassador, not connected.
     pub fn new(source: Source) -> Self {
         let link = LinkSlot::default();
+        let mock = match &source {
+            Source::Mock(mock) => Some(Arc::clone(mock)),
+            _ => None,
+        };
         let rti = RtiAmbassador::with_connector(Connector { source, slot: Arc::clone(&link) });
-        Ambassador { rti, link }
+        Ambassador { rti, link, mock }
+    }
+
+    /// The scripted link of an ambassador made for the tests.
+    pub fn mock(&self) -> RtiResult<&MockLink> {
+        self.mock.as_deref().ok_or_else(|| RtiError::internal("this RTI ambassador has no scripted link"))
     }
 
     /// Connect (4.2). The callbacks of the connection go to the Java object `sink`, held weakly: its
