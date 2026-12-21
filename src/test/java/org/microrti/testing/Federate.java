@@ -78,6 +78,11 @@ public final class Federate {
       return await(name, event -> true);
    }
 
+   /** Waits for the first callback with this method name and returns one of its arguments. */
+   public <T> T awaitArgument(String name, int index) throws Exception {
+      return await(name).argument(index);
+   }
+
    /** The callbacks so far with this method name. */
    public List<Recorder.Event> named(String name) {
       return recorder.named(name);
