@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.microrti.internal.time.TestSupport.bytes;
 import static org.microrti.internal.time.TestSupport.deserialize;
+import static org.microrti.internal.time.TestSupport.foreign;
 import static org.microrti.internal.time.TestSupport.hex;
 import static org.microrti.internal.time.TestSupport.serialize;
 
@@ -355,7 +356,7 @@ class Integer64TimeTest {
 
    @Test
    void anotherImplementationOfTheStandardInterfacesIsAnOperandLikeOurs() throws Exception {
-      HLAinteger64Interval three = new ForeignInterval(3);
+      HLAinteger64Interval three = foreign(HLAinteger64Interval.class, 3L);
       assertEquals(time(8), time(5).add(three));
       assertEquals(time(2), time(5).subtract(three));
       assertEquals(interval(8), interval(5).add(three));
@@ -364,7 +365,7 @@ class Integer64TimeTest {
       assertEquals(0, interval(3).compareTo(three));
       assertThrows(IllegalTimeArithmetic.class, () -> time(MAX - 2).add(three));
 
-      HLAinteger64Time ten = new ForeignTime(10);
+      HLAinteger64Time ten = foreign(HLAinteger64Time.class, 10L);
       assertEquals(interval(7), time(3).distance(ten));
       assertTrue(time(3).compareTo(ten) < 0);
       assertEquals(0, time(10).compareTo(ten));
@@ -436,110 +437,5 @@ class Integer64TimeTest {
       return Arrays.stream(type.getDeclaredFields())
             .filter(field -> !field.isSynthetic() && !Modifier.isStatic(field.getModifiers()))
             .count();
-   }
-
-   /** An interval of another implementation: only its value can be read. */
-   private static final class ForeignInterval implements HLAinteger64Interval {
-      private static final long serialVersionUID = 1L;
-      private final long value;
-
-      ForeignInterval(long value) {
-         this.value = value;
-      }
-
-      @Override
-      public long getValue() {
-         return value;
-      }
-
-      @Override
-      public boolean isZero() {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public boolean isEpsilon() {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public HLAinteger64Interval add(HLAinteger64Interval addend) {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public HLAinteger64Interval subtract(HLAinteger64Interval subtrahend) {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public int compareTo(HLAinteger64Interval other) {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public int encodedLength() {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public void encode(byte[] buffer, int offset) {
-         throw new UnsupportedOperationException();
-      }
-   }
-
-   /** A time of another implementation: only its value can be read. */
-   private static final class ForeignTime implements HLAinteger64Time {
-      private static final long serialVersionUID = 1L;
-      private final long value;
-
-      ForeignTime(long value) {
-         this.value = value;
-      }
-
-      @Override
-      public long getValue() {
-         return value;
-      }
-
-      @Override
-      public boolean isInitial() {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public boolean isFinal() {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public HLAinteger64Time add(HLAinteger64Interval val) {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public HLAinteger64Time subtract(HLAinteger64Interval val) {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public HLAinteger64Interval distance(HLAinteger64Time val) {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public int compareTo(HLAinteger64Time other) {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public int encodedLength() {
-         throw new UnsupportedOperationException();
-      }
-
-      @Override
-      public void encode(byte[] buffer, int offset) {
-         throw new UnsupportedOperationException();
-      }
    }
 }

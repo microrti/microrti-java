@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.lang.reflect.Proxy;
 
 /** Helpers of the tests of this package. */
 final class TestSupport {
@@ -26,6 +27,28 @@ final class TestSupport {
          hex.append(String.format("%02x", b & 0xFF));
       }
       return hex.toString();
+   }
+
+   /**
+    * A value of another implementation of a standard time interface: {@code getValue()} answers
+    * {@code value}, every other method of the interface fails.
+    */
+   static <T> T foreign(Class<T> type, Object value) {
+      Object proxy = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (self, method, arguments) -> {
+         switch (method.getName()) {
+            case "getValue":
+               return value;
+            case "equals":
+               return self == arguments[0];
+            case "hashCode":
+               return System.identityHashCode(self);
+            case "toString":
+               return "foreign " + value;
+            default:
+               throw new UnsupportedOperationException(method.getName());
+         }
+      });
+      return type.cast(proxy);
    }
 
    /** The stream Java serialization writes for {@code object}. */

@@ -15,7 +15,7 @@ final class BigEndian64 {
    static long read(byte[] buffer, int offset, String what) throws CouldNotDecode {
       Objects.requireNonNull(buffer, "buffer");
       if (offset < 0 || buffer.length - offset < LENGTH) {
-         throw new CouldNotDecode(what + ": expected 8 bytes at offset " + offset + ", the buffer has " + buffer.length);
+         throw new CouldNotDecode(what + ": needs 8 bytes at offset " + offset + ", the buffer has " + buffer.length);
       }
       long bits = 0;
       for (int i = 0; i < LENGTH; i++) {
