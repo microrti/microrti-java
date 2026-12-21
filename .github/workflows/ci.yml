@@ -193,11 +193,12 @@ jobs:
       # The wrapper downloads Maven once; a download that fails for a moment is tried again.
       - name: Fetch Maven
         run: |
-          for attempt in 1 2 3; do
+          # The download of Maven by the wrapper fails now and then on a runner: wait longer each time.
+          for pause in 15 30 60 90 120; do
             if ./mvnw --batch-mode --version; then exit 0; fi
-            sleep 20
+            sleep "$pause"
           done
-          exit 1
+          ./mvnw --batch-mode --version
       - name: Build and test on Java 11
         run: |
           ./mvnw --batch-mode --no-transfer-progress verify
@@ -285,11 +286,12 @@ jobs:
             maven-linux-x86_64-
       - name: Fetch Maven
         run: |
-          for attempt in 1 2 3; do
+          # The download of Maven by the wrapper fails now and then on a runner: wait longer each time.
+          for pause in 15 30 60 90 120; do
             if ./mvnw --batch-mode --version; then exit 0; fi
-            sleep 20
+            sleep "$pause"
           done
-          exit 1
+          ./mvnw --batch-mode --version
       - name: Build the jar
         run: ./mvnw --batch-mode --no-transfer-progress package -DskipTests
       - name: Run the scenario

@@ -165,11 +165,12 @@ jobs:
           java-version: "25"
       - name: Fetch Maven
         run: |
-          for attempt in 1 2 3; do
+          # The download of Maven by the wrapper fails now and then on a runner: wait longer each time.
+          for pause in 15 30 60 90 120; do
             if ./mvnw --batch-mode --version; then exit 0; fi
-            sleep 20
+            sleep "$pause"
           done
-          exit 1
+          ./mvnw --batch-mode --version
       - name: Give the POM the version of the jar
         run: |
           sed -i -E "1,/^  <version>/ s|^  <version>[^<]*</version>|  <version>$VERSION</version>|" pom.xml
@@ -246,11 +247,12 @@ jobs:
         run: .github/try-jar.sh "dist/microrti-$VERSION.jar"
       - name: Fetch Maven
         run: |
-          for attempt in 1 2 3; do
+          # The download of Maven by the wrapper fails now and then on a runner: wait longer each time.
+          for pause in 15 30 60 90 120; do
             if ./mvnw --batch-mode --version; then exit 0; fi
-            sleep 20
+            sleep "$pause"
           done
-          exit 1
+          ./mvnw --batch-mode --version
       # The tests, on the libraries taken out of the jar instead of a library built here. The network tests
       # are skipped: they need the server of MicroRTI, and the continuous integration runs them.
       - name: The tests on the libraries of the jar
@@ -353,11 +355,12 @@ jobs:
           java-version: "25"
       - name: Fetch Maven
         run: |
-          for attempt in 1 2 3; do
+          # The download of Maven by the wrapper fails now and then on a runner: wait longer each time.
+          for pause in 15 30 60 90 120; do
             if ./mvnw --batch-mode --version; then exit 0; fi
-            sleep 20
+            sleep "$pause"
           done
-          exit 1
+          ./mvnw --batch-mode --version
       - name: Give the POM the version of the jar
         run: |
           sed -i -E "1,/^  <version>/ s|^  <version>[^<]*</version>|  <version>$VERSION</version>|" pom.xml
@@ -455,11 +458,12 @@ jobs:
           server-password-env-var: MAVEN_CENTRAL_PASSWORD
       - name: Fetch Maven
         run: |
-          for attempt in 1 2 3; do
+          # The download of Maven by the wrapper fails now and then on a runner: wait longer each time.
+          for pause in 15 30 60 90 120; do
             if ./mvnw --batch-mode --version; then exit 0; fi
-            sleep 20
+            sleep "$pause"
           done
-          exit 1
+          ./mvnw --batch-mode --version
       - name: The jars to send are the jars that were tried
         run: |
           ./mvnw --batch-mode -Prelease -Dgpg.skip -DskipTests -Dmicrorti.native.prebuilt=libraries \
