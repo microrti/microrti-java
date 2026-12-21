@@ -271,7 +271,7 @@ jobs:
     name: try ${{ matrix.name }}
     needs: [version, jar]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -285,15 +285,18 @@ jobs:
             runner: ubuntu-24.04-arm
             image: almalinux:8
             install: dnf install --assumeyes --quiet java-11-openjdk-devel java-21-openjdk-devel
-          # musl: Alpine Linux and its JDKs, first without libgcc (see .github/try-in-container.sh).
+          # musl: Alpine Linux and its JDKs, first without libgcc (see .github/try-in-container.sh). The
+          # libraries for musl are tried nowhere else, so the whole test suite runs on them here too.
           - name: alpine-x86_64
             runner: ubuntu-24.04
             image: alpine:3.25
             install: apk add --no-cache --quiet bash openjdk11-jdk openjdk25-jdk
+            tests: tests
           - name: alpine-aarch64
             runner: ubuntu-24.04-arm
             image: alpine:3.25
             install: apk add --no-cache --quiet bash openjdk11-jdk openjdk25-jdk
+            tests: tests
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -302,14 +305,25 @@ jobs:
         with:
           name: jars
           path: dist
-      - name: The first federation with the jar, on every JDK of the image
+      - name: The first federation with the jar on every JDK of the image${{ matrix.tests && ', then the tests on its libraries' || '' }}
         env:
           IMAGE: ${{ matrix.image }}
           INSTALL: ${{ matrix.install }}
+          TESTS: ${{ matrix.tests }}
         # A UTF-8 locale, as a user who names directories outside ASCII has.
         run: |
-          docker run --rm --volume "$PWD:/io" --workdir /io --env VERSION --env INSTALL --env LANG=C.UTF-8 \
-            "$IMAGE" sh -euc '$INSTALL && bash .github/try-in-container.sh "dist/microrti-$VERSION.jar"'
+          docker run --rm --volume "$PWD:/io" --workdir /io --env VERSION --env INSTALL --env TESTS \
+            --env LANG=C.UTF-8 "$IMAGE" \
+            sh -euc '$INSTALL && bash .github/try-in-container.sh "dist/microrti-$VERSION.jar" ${TESTS-}'
+      - name: Keep the test reports
+        if: failure() && matrix.tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-try-${{ matrix.name }}
+          path: |
+            target/surefire-reports
+            hs_err_pid*.log
+          if-no-files-found: ignore
 
   rehearsal:
     name: rehearse the signed bundle
