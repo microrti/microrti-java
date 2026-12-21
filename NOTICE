@@ -1,0 +1,8 @@
+MicroRTI for Java - a Java client for HLA 4 (IEEE 1516-2025) RTIs, built on the MicroRTI Rust client.
+Copyright 2026 The MicroRTI authors. Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The files in src/main/java/hla/ (the HLA 4 Java API, package hla.rti1516_2025) and in proto/
+(datatypes.proto, RTIambassador.proto, FederateAmbassador.proto) are IEEE material, used unchanged under
+the royalty-free licence stated in each file:
+
+  Reprinted with permission from IEEE 1516.1(TM)-2025

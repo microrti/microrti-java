@@ -1,0 +1,8 @@
+/target/
+/native/target/
+/.cargo/
+/.idea/
+/.vscode/
+*.iml
+.DS_Store
+*.swp
