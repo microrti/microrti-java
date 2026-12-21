@@ -7,6 +7,9 @@ the Java Native Interface. A federate written against the standard API only chan
 * **every service** of `RTIambassador` (clauses 4 to 10) and every callback of `FederateAmbassador`,
   generated from the Federate Protocol definition files of the standard, each service with exactly the
   exceptions of its signature;
+* **the logical times** `HLAinteger64Time` and `HLAfloat64Time`, found by `LogicalTimeFactoryFactory`, and
+  **the encoding helpers** of `hla.rti1516_2025.encoding`, given by `RtiFactory.getEncoderFactory()`: both
+  are compared octet for octet with the Rust crates of MicroRTI;
 * **any HLA 4 RTI** that speaks the Federate Protocol (12.13), over TCP, TLS, WebSocket or secure
   WebSocket;
 * **an RTI inside the process** (`org.microrti.EmbeddedRti`, or the RTI address `embedded:`) for tests,
@@ -61,8 +64,9 @@ while (!heard.greeted) {
 }
 ```
 
-[`examples/chat/Chat.java`](examples/chat/Chat.java) is a chat room on a federation execution; it shares its
-room with the `chat` federates of MicroRTI in other languages:
+[`examples/chat/Chat.java`](examples/chat/Chat.java) is a chat room on a federation execution; it encodes its
+values with the encoding helpers and shares its room with the `chat` federates of MicroRTI in other
+languages:
 
 ```sh
 microrti --listen tcp://127.0.0.1:15164                        # an RTI, in another terminal
@@ -109,21 +113,53 @@ try (EmbeddedRti rti = EmbeddedRti.builder().password("open sesame").build()) {
   the six of 12.8. An exception thrown by a callback is reported to the RTI as `FederateInternalError`
   and logged (`System.Logger` `org.microrti`); it does not stop the delivery.
 * **Null arguments.** A null user-supplied tag is the empty tag, as federates written for other libraries
-  expect; any other null argument is a `NullPointerException` that names it. Tags delivered by callbacks
-  are never null.
+  expect. A null logical time or lookahead, like one of the other time implementation, is no time of the
+  federation execution: the RTI refuses it with `InvalidLogicalTime` or `InvalidLookahead`, or with an
+  exception listed after these in the signature when one applies (1.6), such as the state of the federate.
+  A null resign action given to Resign Federation Execution raises `InvalidResignAction`, and a null
+  callback model given to Connect `UnsupportedCallbackModel`, unless `NotConnected`,
+  `FederateNotExecutionMember` or `AlreadyConnected` applies, which is listed after them. Any other null
+  argument of a service, the resign action of Set Automatic Resign Directive included, is a
+  `NullPointerException` that names it. Tags delivered by callbacks are never null.
 * **Conveyed regions** (9.1.7) are region handles the library makes from the ranges the Federate Protocol
   carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else.
+* **Logical times.** The encoded form and the arithmetic are those of the Rust client of MicroRTI, with one
+  difference: an interval plus or minus an interval that is not zero is never the same interval, as the
+  comment of `LogicalTimeInterval` in the standard API asks, where the Rust client returns the rounded sum.
+  `distance`, `makeTime(double)` and `makeInterval(double)` declare no exception in the standard API: a
+  distance that does not fit and a NaN fail with an unchecked exception whose cause is the standard one.
+* **Encoding helpers.** A handle element and a logical time element are, as in the MIM (clause 11), an array
+  of octets that holds the encoded form of the value; an element without a value is the empty array. The
+  value is decoded by the factory of the `RTIambassador` the element was made with, which must have joined
+  a federation execution. `decode(byte[])` ignores the octets after the value. In a variant record,
+  `setVariant` with a null value registers a discriminant without an alternative; there is no counterpart
+  of `HLAother`, for which the interface has no method.
 * **Extensions.** Every ambassador is an `org.microrti.MicroRtiAmbassador`: `close()` ends the connection
   without Disconnect, whatever the state of the federate, and `isConnected()` tells whether there is one.
   An ambassador that is no longer reachable is closed, except while it is connected in the model
   `HLA_IMMEDIATE`: keep a reference to an ambassador for as long as its federate must stay joined.
+* **Stopping the virtual machine.** When the virtual machine stops (the end of `main` with only daemon
+  threads left, `System.exit`, Ctrl-C), the library closes the connections still open: each RTI ends the
+  session of the federate at once and resigns it with its Automatic Resign Directive (4.1.6), where an RTI
+  of the Federate Protocol would otherwise keep the session, and the federate joined, for a reconnection
+  (12.13). The library first waits up to 2 seconds for the connections to end, and stops waiting as soon as
+  none is open: a shutdown hook of the federate that resigns with the action it chooses and disconnects in
+  that time is not disturbed. `-Dorg.microrti.exit.grace=<milliseconds>` changes the wait;
+  `-Dorg.microrti.exit.close=false` (read when the first ambassador is made) registers no hook at all, which
+  also leaves the class loader of the library free in an application server. A process that is killed runs
+  no hook: its RTI keeps its sessions until they time out.
 
 ## Limits
 
 * Logical times are `HLAinteger64Time` and `HLAfloat64Time`; joining a federation execution with another
   logical time implementation raises `CouldNotCreateLogicalTimeFactory`.
 * A thread waiting in Evoke Callback is not woken by `Thread.interrupt()`; give the wait a bound.
+* Two threads that evoke callbacks of one ambassador at once take turns: the second waits for the first to
+  return, even with a minimum time of zero.
 * A service waits for the answer of the RTI without a time limit of its own.
+* A variable array whose elements take no octets is decoded only when its element count does not exceed the
+  octets that follow it; an array made without a factory and without an element has the octet boundary of
+  its count, 4, whatever its element type.
 * Authorization is the RTI's: the library presents `Credentials` and has no `Authorizer` of its own.
 
 ## Building
@@ -141,11 +177,27 @@ environment variables `MICRORTI_BIN` and `MICRORTI_CHAT_BIN`, or from a checkout
 built next to this one, and skipped otherwise.
 
 * `-Dmicrorti.native.prebuilt=<directory>` does not run cargo and takes the libraries of the directory
-  instead, one subdirectory `<os>-<arch>` per platform (`linux-x86_64`, `linux-aarch64`, `macos-x86_64`,
-  `macos-aarch64`, `windows-x86_64`, `windows-aarch64`): this is how a jar for several platforms is made.
+  instead, one subdirectory per platform: `linux-x86_64`, `linux-aarch64` (glibc), `linux-musl-x86_64`,
+  `linux-musl-aarch64` (musl), `macos-x86_64`, `macos-aarch64`, `windows-x86_64`, `windows-aarch64`. This
+  is how the jar for every platform is made.
 * At run time, `-Dorg.microrti.native.path=<file>` loads that library file instead of the one in the jar,
   and `-Dorg.microrti.native.directory=<directory>` chooses where the library of the jar is copied to
   before it is loaded (by default the directory of temporary files).
+* On a Linux whose C library is musl (Alpine Linux), the loader takes the library of `linux-musl-<arch>`,
+  which needs `libgcc_s.so.1` (`apk add libgcc`; the loader says so when it is missing). A build from
+  source there needs `RUSTFLAGS="-C target-feature=-crt-static"` (cargo makes no shared library for musl
+  otherwise) and puts its library under `linux-<arch>`: name it with `-Dorg.microrti.native.path`.
+* `./mvnw verify -Prelease -Dgpg.skip` also makes the sources and javadoc jars that Maven Central asks for.
+
+The continuous integration (`.github/workflows/ci.yml`) runs the generator check, `cargo fmt`, clippy and
+the minimum Rust version, then `./mvnw verify` on Linux, macOS and Windows, each on x86-64 and ARM64, with
+Java 11 and Java 25. Its network tests use the `microrti` server of the MicroRTI release it names; after
+the tests, the first federation runs from the jar alone (`.github/try-jar.sh`).
+
+The release workflow (`.github/workflows/release.yml`) builds the library of each of the eight platforms
+on that platform (Linux in the images of the Python wheels: glibc 2.28 and newer, musl 1.2), puts them all
+into one jar, and tries that jar with nothing but a JDK on every system, on AlmaLinux 8 and on Alpine
+Linux. How a version is made and sent to Maven Central: [`docs/RELEASING.md`](docs/RELEASING.md).
 
 Most of the code under `org/microrti/internal` is generated by `tools/gen_java.py` from `proto/` and the
 Java API; see [`AGENTS.md`](AGENTS.md).

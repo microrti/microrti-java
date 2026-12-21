@@ -21,6 +21,7 @@ repository encodes and decodes the Federate Protocol messages in Java and carrie
 | `.../internal/Codec.java`, `Containers.java`, `ConveyedRegion.java`, `FomModules.java`, `Handle.java`, `wire/` | conversions, collections, module designators, the protobuf wire format |
 | `.../internal/time/`, `.../internal/encoding/` | the logical times and the encoding helpers, in Java |
 | `examples/` | programs a user runs from their source file; the tests run them too |
+| `tools/rust-vectors/` | prints the cross vectors of the tests (`rust-vectors.txt`) with the Rust crates of MicroRTI; its `Cargo.toml` says how |
 
 ## Commands
 
@@ -81,9 +82,9 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
 
 | Tests | What they drive |
 | --- | --- |
-| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI |
-| `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest` | federates of one process on an embedded RTI |
-| `internal/ReleaseTest` | release by the `Cleaner`, released numbers, the exit of the virtual machine (in a child process) |
+| `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest`, `ContainersTest`, `JoinTimeFactoryTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI |
+| `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest`, `PrecedenceTest`, `LifecycleTest` | federates of one process on an embedded RTI |
+| `internal/ReleaseTest`, `ReachabilityTest`, `ShutdownTest` | release by the `Cleaner`, released numbers, an ambassador kept while a service runs, the exit of the virtual machine (in a child process) |
 | `NetworkTest`, `ExamplesTest` | the real `microrti` server on every transport, the examples, the `chat` federate written in Rust |
 
 The last row needs the binaries of MicroRTI (`MICRORTI_BIN`, `MICRORTI_CHAT_BIN`, or a checkout built next

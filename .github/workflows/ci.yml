@@ -1,0 +1,221 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # The release of MicroRTI whose `microrti` server and `chat` federate the network tests run against.
+  # The archives of the server and their SHA-256 in the matrix below are the ones of that release.
+  MICRORTI_REF: v0.7.0
+
+jobs:
+  checks:
+    name: generator, fmt, clippy
+    # A pull request from a branch of this repository is checked by the push of that branch.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the stable toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            native/target
+          key: checks-${{ runner.os }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: checks-${{ runner.os }}-
+      - name: Generated files are up to date
+        run: python3 tools/gen_java.py --check
+      - name: Format
+        working-directory: native
+        run: cargo fmt -- --check
+      - name: Clippy
+        working-directory: native
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+  msrv:
+    name: minimum supported Rust version
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the toolchain named by rust-version
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' native/Cargo.toml)
+          echo "MSRV=$msrv" >> "$GITHUB_ENV"
+          rustup toolchain install "$msrv" --profile minimal
+      - name: Check
+        working-directory: native
+        run: cargo "+$MSRV" check --all-targets --locked
+
+  tests:
+    name: tests ${{ matrix.name }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-24.04
+            jdk: temurin
+            server: microrti-x86_64-unknown-linux-gnu.tar.gz
+            sha256: 974f81def68022ee2f6267559e47a5a9efcb6e03e860cd3e24275460057c6b78
+          - name: linux-aarch64
+            runner: ubuntu-24.04-arm
+            jdk: temurin
+            server: microrti-aarch64-unknown-linux-gnu.tar.gz
+            sha256: 3df320d681437b504b664f6aa87f5a14b78ab8ad136b52ad6f3fc666c5fbbb6a
+          - name: macos-aarch64
+            runner: macos-15
+            jdk: temurin
+            server: microrti-aarch64-apple-darwin.tar.gz
+            sha256: b377aed20a7d6f9d728204cda3607a83838bec7214cdc6dde9503059c9866a02
+          - name: macos-x86_64
+            runner: macos-15-intel
+            jdk: temurin
+            server: microrti-x86_64-apple-darwin.tar.gz
+            sha256: 2f3abae192c0681e886218c0ef606de54c650b5311fd29109ff4b45be33ad2d1
+          - name: windows-x86_64
+            runner: windows-2025
+            jdk: temurin
+            server: microrti-x86_64-pc-windows-msvc.zip
+            sha256: ae142a8615b5bdb3944f404ef89c2ce3b37316850376267f2fd893c069cdcd9f
+          - name: windows-aarch64
+            runner: windows-11-arm
+            # Temurin has no JDK 11 for Windows on ARM64.
+            jdk: microsoft
+            server: microrti-aarch64-pc-windows-msvc.zip
+            sha256: a238e18167afdecc61a08fd781950bcb2a4bfa810d46caba11cf1fbd2df25436
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Where the tests find the server and the Rust federate; Windows adds `.exe` by itself.
+      MICRORTI_BIN: ${{ github.workspace }}/.rti/microrti
+      MICRORTI_CHAT_BIN: ${{ github.workspace }}/.rti/chat
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the stable toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            native/target
+          key: tests-${{ matrix.name }}-${{ hashFiles('native/Cargo.lock') }}
+          restore-keys: tests-${{ matrix.name }}-
+
+      - name: Fetch the MicroRTI server of the release
+        env:
+          ARCHIVE: ${{ matrix.server }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          mkdir -p .rti && cd .rti
+          curl --proto '=https' --tlsv1.2 --silent --show-error --fail --location --remote-name \
+            "https://github.com/microrti/microrti/releases/download/$MICRORTI_REF/$ARCHIVE"
+          if command -v sha256sum > /dev/null; then
+            echo "$SHA256  $ARCHIVE" | sha256sum --check -
+          else
+            echo "$SHA256  $ARCHIVE" | shasum --algorithm 256 --check -
+          fi
+          case "$ARCHIVE" in
+            # The bash of the Windows runners has no unzip; Windows PowerShell is always there.
+            *.zip)
+              powershell -NoProfile -Command "Expand-Archive -LiteralPath '$ARCHIVE' -DestinationPath unpacked"
+              mv unpacked/microrti.exe . ;;
+            *) tar -xzf "$ARCHIVE" --strip-components 1 "${ARCHIVE%.tar.gz}/microrti" ;;
+          esac
+          ./microrti --version
+
+      # The release has no archive of the `chat` example: it is built once per system and kept.
+      - name: Restore the chat federate written in Rust
+        id: chat
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .rti/chat
+            .rti/chat.exe
+          key: chat-${{ matrix.name }}-${{ env.MICRORTI_REF }}
+      - name: Fetch the MicroRTI sources
+        if: steps.chat.outputs.cache-hit != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microrti/microrti
+          ref: ${{ env.MICRORTI_REF }}
+          path: .rti/src
+      - name: Build the chat federate written in Rust
+        if: steps.chat.outputs.cache-hit != 'true'
+        working-directory: .rti/src
+        run: |
+          cargo build --locked -p microrti-examples --bin chat
+          if [ -f target/debug/chat.exe ]; then cp target/debug/chat.exe ..; else cp target/debug/chat ..; fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: ${{ matrix.jdk }}
+          java-version: "11"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.m2/wrapper
+          key: maven-${{ matrix.name }}-${{ hashFiles('pom.xml', '.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: maven-${{ matrix.name }}-
+      # The wrapper downloads Maven once; a download that fails for a moment is tried again.
+      - name: Fetch Maven
+        run: |
+          for attempt in 1 2 3; do
+            if ./mvnw --batch-mode --version; then exit 0; fi
+            sleep 20
+          done
+          exit 1
+      - name: Build and test on Java 11
+        run: |
+          ./mvnw --batch-mode --no-transfer-progress verify
+          .github/network-tests-ran.sh
+          .github/try-jar.sh "$(ls target/microrti-*.jar | grep -v -E -- '-(sources|javadoc)\.jar$')"
+
+      # The newest long-term support release. The native library is already built.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: ${{ matrix.jdk }}
+          java-version: "25"
+      - name: Build and test on Java 25
+        run: |
+          ./mvnw --batch-mode --no-transfer-progress clean verify
+          .github/network-tests-ran.sh
+          .github/try-jar.sh "$(ls target/microrti-*.jar | grep -v -E -- '-(sources|javadoc)\.jar$')"
+
+      - name: Keep the test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports-${{ matrix.name }}
+          path: |
+            target/surefire-reports
+            hs_err_pid*.log
+          if-no-files-found: ignore

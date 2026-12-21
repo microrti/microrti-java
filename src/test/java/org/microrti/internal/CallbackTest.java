@@ -40,6 +40,7 @@ import hla.rti1516_2025.time.HLAfloat64Time;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -101,6 +102,44 @@ class CallbackTest {
       assertEquals(62, delivered);
       assertEquals(Collections.nCopies(62, "ok"), mock.callbackResponses());
       assertFalse(mock.rti.isConnected(), "the RTI announced the end of the connection");
+   }
+
+   /**
+    * Each field of each callback reaches its argument with its value: the message is read by its schema alone
+    * ({@link FieldValues}) and compared with the arguments the federate ambassador received, in both logical
+    * time implementations. Every value of the sample differs from the others, so two fields that swapped their
+    * arguments, a value read as another kind, a wrong enumerator or a lost element of a set are all seen.
+    */
+   @Test
+   void everyCallbackCarriesEachFieldToItsArgument() throws Exception {
+      for (String timeName : new String[] {"HLAfloat64Time", "HLAinteger64Time"}) {
+         MockRti mock = new MockRti().connect(CallbackModel.HLA_EVOKED).join(timeName);
+         List<String> order = new ArrayList<>(Arrays.asList(GeneratedTables.CALLBACKS));
+         // Federate Resigned ends the membership, which the ranges of a conveyed region need, and Connection
+         // Lost the connection: they go last.
+         order.sort(Comparator.comparingInt(entry -> entry.startsWith("ConnectionLost=") ? 2
+            : entry.startsWith("FederateResigned=") ? 1 : 0));
+         int compared = 0;
+         for (String entry : order) {
+            String message = entry.substring(0, entry.indexOf('='));
+            byte[] body = FieldValues.sample(message);
+            int before = mock.recorder.count();
+            mock.pushCallback(message, body);
+            mock.rti.evokeMultipleCallbacks(0.0, 1.0);
+            List<Recorder.Event> events = mock.recorder.events();
+            assertEquals(before + 1, events.size(), message);
+            Object[] arguments = events.get(before).arguments;
+            List<String> expected = FieldValues.fields(message, body);
+            assertEquals(expected.size(), arguments.length, message);
+            for (int i = 0; i < arguments.length; i++) {
+               assertEquals(expected.get(i), FieldValues.of(mock.rti, arguments[i]),
+                  timeName + ", " + message + ", argument " + i);
+               compared++;
+            }
+         }
+         assertTrue(compared > 62, "arguments compared: " + compared);
+         assertEquals(Collections.nCopies(62, "ok"), mock.callbackResponses(), timeName);
+      }
    }
 
    @Test
@@ -350,13 +389,14 @@ class CallbackTest {
          } else {
             awaitCount(mock.recorder, 1);
          }
-         mock.recorder.hook(null);
-         // The callback has returned once its response is there.
+         // The callback has returned once its response is there. The recorder notes a callback before it runs
+         // the hook: the hook is removed only after the callback has returned.
          long deadline = System.nanoTime() + WAIT * 1_000_000;
          while (mock.callbackResponses().isEmpty()) {
             assertTrue(System.nanoTime() < deadline);
             Thread.sleep(5);
          }
+         mock.recorder.hook(null);
          assertEquals(Collections.emptyList(), unexpected, model.toString());
          assertEquals(Arrays.asList("connect", "disconnect", "join", "join with modules", "resign", "evoke",
             "evoke multiple"), refused, model.toString());

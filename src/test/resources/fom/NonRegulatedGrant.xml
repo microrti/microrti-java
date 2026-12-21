@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FOM module of the tests of time management, given with Fleet.xml: only a switches table, which enables
+     the Non-Regulated Grant switch (8.1.6) and leaves every other switch to its default. -->
+<objectModel xmlns="http://standards.ieee.org/IEEE1516-2025">
+  <modelIdentification>
+    <name>NonRegulatedGrant</name>
+    <type>FOM</type>
+    <version>1.0</version>
+    <description>Switches of the time management tests of MicroRTI for Java</description>
+  </modelIdentification>
+  <switches>
+    <nonRegulatedGrant isEnabled="true"/>
+  </switches>
+</objectModel>

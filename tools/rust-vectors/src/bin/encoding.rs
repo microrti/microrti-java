@@ -1,5 +1,6 @@
-//! Prints the file `rust-vectors.txt`: values encoded by the Rust crate `microrti-encoding`, which the
-//! tests of the Java client must encode to the same octets (`CrossVectorsTest`).
+//! Prints the file `rust-vectors.txt` of the encoding helpers: values encoded by the Rust crate
+//! `microrti-encoding`, which the tests of the Java client must encode to the same octets
+//! (`CrossVectorsTest`). `Cargo.toml` says how to run it.
 //!
 //! Each vector is built with the dynamic containers of the crate, the counterpart of the elements of the
 //! Java API. A vector added here needs its counterpart in `CrossVectorsTest`, which fails until it has one.
@@ -39,7 +40,9 @@ fn mixed(discriminant: u8, small: i16, big: f64) -> HLAvariantRecord {
 fn example_4_14_10_2(discriminant: u8, number: i32, first: u8, second: u8) -> HLAvariantRecord {
     let mut record = HLAvariantRecord::new(HLAoctet(0));
     record.set_variant(HLAoctet(1), HLAinteger32BE(number)).unwrap();
-    record.set_variant(HLAoctet(2), HLAfixedRecord::new().with(HLAoctet(first)).with(HLAoctet(second))).unwrap();
+    record
+        .set_variant(HLAoctet(2), HLAfixedRecord::new().with(HLAoctet(first)).with(HLAoctet(second)))
+        .unwrap();
     record.set_discriminant(HLAoctet(discriminant)).unwrap();
     record
 }
@@ -86,7 +89,9 @@ fn wide_discriminant(discriminant: i64, number: i16) -> HLAextendableVariantReco
 fn example_4_14_10_3(discriminant: u8, number: f32, first: u8, second: u8) -> HLAextendableVariantRecord {
     let mut record = HLAextendableVariantRecord::new(HLAoctet(0));
     record.set_variant(HLAoctet(1), HLAfloat32LE(number)).unwrap();
-    record.set_variant(HLAoctet(2), HLAfixedRecord::new().with(HLAoctet(first)).with(HLAoctet(second))).unwrap();
+    record
+        .set_variant(HLAoctet(2), HLAfixedRecord::new().with(HLAoctet(first)).with(HLAoctet(second)))
+        .unwrap();
     record.set_discriminant(HLAoctet(discriminant)).unwrap();
     record
 }
@@ -154,12 +159,19 @@ fn handles_and_times() {
     show("logical_time_integer", &HLAlogicalTime::from_time(LogicalTime::Integer64(5)));
     show("logical_time_float", &HLAlogicalTime::from_time(LogicalTime::Float64(1.0)));
     show("logical_time_not_defined", &HLAlogicalTime::default());
-    show("logical_time_interval_integer", &HLAlogicalTimeInterval::from_interval(LogicalTimeInterval::Integer64(-3)));
-    show("logical_time_interval_float", &HLAlogicalTimeInterval::from_interval(LogicalTimeInterval::Float64(0.5)));
+    show(
+        "logical_time_interval_integer",
+        &HLAlogicalTimeInterval::from_interval(LogicalTimeInterval::Integer64(-3)),
+    );
+    show(
+        "logical_time_interval_float",
+        &HLAlogicalTimeInterval::from_interval(LogicalTimeInterval::Float64(0.5)),
+    );
     show("logical_time_interval_not_defined", &HLAlogicalTimeInterval::default());
     // The MOM datatype HLAinteractionSubList: an array of records of a handle and a boolean.
-    let subscription =
-        |class: &[u8], active: bool| HLAfixedRecord::new().with(HLAinteractionClassHandle::new(class)).with(HLAboolean(active));
+    let subscription = |class: &[u8], active: bool| {
+        HLAfixedRecord::new().with(HLAinteractionClassHandle::new(class)).with(HLAboolean(active))
+    };
     show(
         "interaction_subscription_list",
         &HLAvariableArray::from_elements(
@@ -173,16 +185,26 @@ fn handles_and_times() {
 fn arrays_and_fixed_records() {
     show(
         "fixed_array_integer16",
-        &HLAfixedArray::from_elements(HLAinteger16BE(0), [HLAinteger16BE(1), HLAinteger16BE(2), HLAinteger16BE(3)]).unwrap(),
+        &HLAfixedArray::from_elements(
+            HLAinteger16BE(0),
+            [HLAinteger16BE(1), HLAinteger16BE(2), HLAinteger16BE(3)],
+        )
+        .unwrap(),
     );
-    show("fixed_array_example_4_14_10_4", &HLAfixedArray::from_elements(pair(0, 0), [pair(5, 0xaa), pair(6, 0xbb)]).unwrap());
+    show(
+        "fixed_array_example_4_14_10_4",
+        &HLAfixedArray::from_elements(pair(0, 0), [pair(5, 0xaa), pair(6, 0xbb)]).unwrap(),
+    );
     show("fixed_array_of_octets_empty", &HLAfixedArray::new(HLAoctet(0), 0));
     show("fixed_array_of_float64_empty", &HLAfixedArray::new(HLAfloat64BE(0.0), 0));
     show("variable_array_integer64", &HLAvariableArray::of([HLAinteger64BE(1), HLAinteger64BE(2)]));
     show("variable_array_example_4_14_10_5", &HLAvariableArray::of([HLAfloat64BE(1.0)]));
     show("variable_array_octets", &HLAvariableArray::of([HLAoctet(1), HLAoctet(2), HLAoctet(3)]));
     show("variable_array_integer16", &HLAvariableArray::of([HLAinteger16BE(1), HLAinteger16BE(2)]));
-    show("variable_array_of_records", &HLAvariableArray::from_elements(pair(0, 0), [pair(5, 0xaa), pair(6, 0xbb)]).unwrap());
+    show(
+        "variable_array_of_records",
+        &HLAvariableArray::from_elements(pair(0, 0), [pair(5, 0xaa), pair(6, 0xbb)]).unwrap(),
+    );
     show(
         "variable_array_of_variable_arrays",
         &HLAvariableArray::from_elements(
@@ -218,11 +240,18 @@ fn arrays_and_fixed_records() {
         "fixed_record_example_4_14_10_1_reversed",
         &HLAfixedRecord::new().with(HLAfloat64BE(1.0)).with(HLAboolean(true)).with(HLAoctet(0xaa)),
     );
-    show("fixed_record_octet_then_integer32", &HLAfixedRecord::new().with(HLAoctet(0xaa)).with(HLAinteger32BE(5)));
+    show(
+        "fixed_record_octet_then_integer32",
+        &HLAfixedRecord::new().with(HLAoctet(0xaa)).with(HLAinteger32BE(5)),
+    );
     show("fixed_record_integer32_then_octet", &pair(5, 0xaa));
     show(
         "fixed_record_of_four_sizes",
-        &HLAfixedRecord::new().with(HLAoctet(1)).with(HLAinteger16BE(0x0203)).with(HLAoctet(4)).with(HLAinteger64BE(5)),
+        &HLAfixedRecord::new()
+            .with(HLAoctet(1))
+            .with(HLAinteger16BE(0x0203))
+            .with(HLAoctet(4))
+            .with(HLAinteger64BE(5)),
     );
     show("fixed_record_empty", &HLAfixedRecord::new());
     show(
@@ -237,7 +266,10 @@ fn arrays_and_fixed_records() {
         &HLAfixedRecord::new()
             .with(HLAfloat64LE(1.0))
             .with(HLAvariableArray::of([HLAunsignedInteger16LE(0x0102), HLAunsignedInteger16LE(0x0304)]))
-            .with(HLAfixedArray::from_elements(HLAfloat32BE(0.0), [HLAfloat32BE(1.0), HLAfloat32BE(2.0)]).unwrap())
+            .with(
+                HLAfixedArray::from_elements(HLAfloat32BE(0.0), [HLAfloat32BE(1.0), HLAfloat32BE(2.0)])
+                    .unwrap(),
+            )
             .with(HLAboolean(true))
             .with(HLAopaqueData::new([9u8, 8, 7]))
             .with(HLAunicodeString::new("z")),
@@ -256,7 +288,10 @@ fn arrays_and_fixed_records() {
     );
     show(
         "fixed_record_octet_empty_fixed_array_octet",
-        &HLAfixedRecord::new().with(HLAoctet(7)).with(HLAfixedArray::new(HLAfloat64BE(0.0), 0)).with(HLAoctet(8)),
+        &HLAfixedRecord::new()
+            .with(HLAoctet(7))
+            .with(HLAfixedArray::new(HLAfloat64BE(0.0), 0))
+            .with(HLAoctet(8)),
     );
 }
 
@@ -309,10 +344,13 @@ fn extendable_variant_records() {
     );
     show(
         "variable_array_of_extendable",
-        &HLAvariableArray::from_elements(garnish(1, false, 0), [garnish(1, false, 0), garnish(2, false, 3)]).unwrap(),
+        &HLAvariableArray::from_elements(garnish(1, false, 0), [garnish(1, false, 0), garnish(2, false, 3)])
+            .unwrap(),
     );
     let mut record = HLAextendableVariantRecord::new(HLAoctet(1));
-    record.set_variant(HLAoctet(1), HLAfixedRecord::new().with(HLAoctet(0xaa)).with(HLAinteger64BE(5))).unwrap();
+    record
+        .set_variant(HLAoctet(1), HLAfixedRecord::new().with(HLAoctet(0xaa)).with(HLAinteger64BE(5)))
+        .unwrap();
     show("extendable_record_alternative", &record);
     let mut outer = HLAextendableVariantRecord::new(HLAoctet(9));
     outer.set_variant(HLAoctet(9), garnish(2, false, 3)).unwrap();
@@ -327,14 +365,15 @@ fn extendable_variant_records() {
 }
 
 fn main() {
-    println!("# Encodings made by the Rust crate microrti-encoding {CRATE_VERSION}, to which the Java elements are");
+    println!(
+        "# Encodings made by the Rust crate microrti-encoding {CRATE_VERSION}, to which the Java elements are"
+    );
     println!("# compared octet for octet (CrossVectorsTest).");
     println!("#");
-    println!("# Made by the program of the directory rust-vectors, next to this file. To make the file again:");
-    println!("# copy that directory out of the repository, then in the copy:");
-    println!("#     cargo run --quiet > rust-vectors.txt");
-    println!("# and put the result back here. It needs a Rust toolchain and the crates of crates.io named in");
-    println!("# its Cargo.toml.");
+    println!(
+        "# Printed by the program `encoding` of tools/rust-vectors. Make the file again instead of editing"
+    );
+    println!("# it: tools/rust-vectors/Cargo.toml says how.");
     println!("#");
     println!("# One vector per line: name, octet boundary, \"=\", the octets in hexadecimal.");
     basic_representations();

@@ -45,10 +45,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.microrti.internal.NativeLoader;
+import org.microrti.testing.Child;
 import org.microrti.testing.Federate;
 import org.microrti.testing.Fleet;
 import org.microrti.testing.Foms;
 import org.microrti.testing.Recorder;
+import org.microrti.testing.ShutdownProbe;
 import org.microrti.testing.Times;
 
 /**
@@ -273,5 +275,42 @@ class NetworkTest {
       federate.rti.evokeMultipleCallbacks(0.0, 0.1);
       assertEquals(1, federate.named("connectionLost").size(), federate.recorder.events().toString());
       assertFalse(federate.named("connectionLost").get(0).<String>argument(0).isEmpty());
+   }
+
+   /**
+    * A federate in another process stops: from its own shutdown hook it resigns with Delete Objects, its
+    * automatic resign directive being No Action; or it leaves everything to its automatic resign directive,
+    * Delete Objects, and the library ends its session as the virtual machine stops, so that the RTI applies
+    * the directive at once instead of keeping the session for a reconnection (12.13). Either way the
+    * watcher here sees the object removed.
+    */
+   @ParameterizedTest
+   @CsvSource({"HLA_EVOKED,hook", "HLA_IMMEDIATE,hook", "HLA_EVOKED,no-hook", "HLA_IMMEDIATE,no-hook"})
+   void aFederateThatStopsLeavesWithTheResignActionItChose(CallbackModel model, String hook) throws Exception {
+      String address = start(new HashMap<>(), "tcp").get("tcp");
+      Federate watcher = connect(address, CallbackModel.HLA_EVOKED, "");
+      watcher.rti.createFederationExecution("Shutdown", Foms.fleet());
+      watcher.rti.joinFederationExecution("watcher", "test", "Shutdown");
+      Fleet fleet = new Fleet(watcher.rti);
+      watcher.rti.subscribeObjectClassAttributes(fleet.vehicle, fleet.attributes(fleet.name));
+      String classPath = System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
+      Child child = new Child(directory, Arrays.asList(Paths.get(System.getProperty("java.home"), "bin", "java")
+         .toString(), "-cp", classPath, ShutdownProbe.class.getName(), model.name(), address, hook));
+      try {
+         child.expectLine("the object registered", line -> line.equals("registered"));
+         ObjectInstanceHandle car = watcher.await("discoverObjectInstance").argument(0);
+         child.say("stop");
+         if (hook.equals("hook")) {
+            assertEquals("hook: the owner resigned and disconnected",
+               child.expectLine("the hook of the federate", line -> line.startsWith("hook: ")));
+         }
+         assertEquals(0, child.finish());
+         assertEquals(car, watcher.await("removeObjectInstance").argument(0));
+      } finally {
+         child.stop();
+      }
+      watcher.rti.resignFederationExecution(ResignAction.NO_ACTION);
+      watcher.rti.destroyFederationExecution("Shutdown");
+      watcher.rti.disconnect();
    }
 }

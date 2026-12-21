@@ -4,11 +4,16 @@
 package org.microrti.internal;
 
 import java.lang.ref.Cleaner;
+import java.lang.ref.Reference;
 import org.microrti.MicroRtiAmbassador;
 
 /**
  * One RTI inside the process, as the native library holds it. The public class is
  * {@code org.microrti.EmbeddedRti}; this one is not part of the API.
+ *
+ * <p>Each method that hands {@link #handle} to the native library keeps this object reachable until the call
+ * has returned ({@link Reference#reachabilityFence}): otherwise its release could run between the read of
+ * the number and the native call, which would then find no RTI.
  */
 public final class EmbeddedCore {
    private static final Cleaner CLEANER = Cleaner.create();
@@ -45,11 +50,13 @@ public final class EmbeddedCore {
     * @param tickPeriodSeconds the period of the wall-clock work of the RTI; 0 for the default
     */
    public static EmbeddedCore create(String password, double tickPeriodSeconds) {
+      NativeLoader.load();
       return new EmbeddedCore(Native.embeddedNew(password, tickPeriodSeconds));
    }
 
    /** The RTI of the address {@code embedded:}; it lives as long as the process. */
    public static EmbeddedCore shared() {
+      NativeLoader.load();
       return new EmbeddedCore(Native.embeddedShared());
    }
 
@@ -59,6 +66,8 @@ public final class EmbeddedCore {
          return MicroRtiFactory.embeddedAmbassador(handle);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -73,6 +82,8 @@ public final class EmbeddedCore {
          Native.embeddedRegister(handle, scheme);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -82,6 +93,8 @@ public final class EmbeddedCore {
          return Native.embeddedUnregister(handle, scheme);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -91,6 +104,8 @@ public final class EmbeddedCore {
          Native.embeddedSetFomUrlPolicy(handle, kind, directory);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -100,6 +115,8 @@ public final class EmbeddedCore {
          return Native.embeddedFomUrlPolicy(handle);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -109,6 +126,8 @@ public final class EmbeddedCore {
          Native.embeddedSetFomUrlTimeout(handle, seconds);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -118,6 +137,8 @@ public final class EmbeddedCore {
          return Native.embeddedFomUrlTimeout(handle);
       } catch (NativeException e) {
          throw gone(e);
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -128,6 +149,7 @@ public final class EmbeddedCore {
 
    /** How many RTI ambassadors and embedded RTIs the native library holds, for tests. */
    public static int[] live() {
+      NativeLoader.load();
       return new int[] {Native.liveAmbassadors(), Native.liveEmbedded()};
    }
 }

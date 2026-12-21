@@ -49,7 +49,7 @@ import org.microrti.internal.encoding.FakeRti.FakeTime;
  * federate and a Rust or Python one, so the same values must be the same octets.
  *
  * <p>The resource {@code rust-vectors.txt} holds encodings made by the Rust crate; its header says how to
- * make it again, with the program of the directory {@code rust-vectors} next to it. Each vector has a
+ * make it again, with the program {@code encoding} of {@code tools/rust-vectors}. Each vector has a
  * counterpart here, built with the Java API, which must have the same octet boundary, encode to the same
  * octets and decode them back; the test fails if a vector has no counterpart, or a counterpart no vector.
  */

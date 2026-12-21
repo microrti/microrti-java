@@ -1,0 +1,71 @@
+# Releasing MicroRTI for Java
+
+A version of `org.microrti:microrti` is one jar that holds the native library of eight platforms, with its
+sources jar, its javadoc jar and its POM, all signed, sent to Maven Central through the
+[Central Portal](https://central.sonatype.com). The release workflow sends them; a person publishes them.
+A version published on Maven Central can never be changed or removed.
+
+The jar runs with Java 11 or newer on:
+
+| Platform | Directory in the jar | Needs |
+| --- | --- | --- |
+| Linux x86-64, ARM64 | `linux-x86_64`, `linux-aarch64` | glibc 2.28 or newer |
+| Linux x86-64, ARM64 with musl (Alpine Linux) | `linux-musl-x86_64`, `linux-musl-aarch64` | musl 1.2 or newer, `libgcc` |
+| macOS ARM64, x86-64 | `macos-aarch64`, `macos-x86_64` | macOS 11 (ARM64), 10.12 (x86-64) |
+| Windows x86-64, ARM64 | `windows-x86_64`, `windows-aarch64` | Windows 10 or newer |
+
+## Once: what the maintainer provides
+
+1. The namespace `org.microrti`, verified on the Central Portal (done).
+2. A user token of the Portal (*View Account*, *Generate User Token*): a user name and a password.
+3. An OpenPGP signing key for the project (RSA 4096 is the safe choice), with a passphrase. Its public key
+   goes to a key server that Central reads, for example `gpg --keyserver keyserver.ubuntu.com --send-keys
+   <key id>`; Central rejects a signature whose key it cannot find. The private key is exported with
+   `gpg --armor --export-secret-keys <key id>`.
+4. In the settings of the GitHub repository, *Environments*: an environment named `maven-central`, created
+   **before the first tag** (a tag that names an environment that does not exist creates it without any
+   protection), with
+   * *Required reviewers*: the maintainer;
+   * *Deployment branches and tags*: selected tags, `v*`;
+   * four **environment** secrets (not repository secrets): `MAVEN_CENTRAL_USERNAME` and
+     `MAVEN_CENTRAL_PASSWORD` (the user token), `MAVEN_GPG_KEY` (the armored private key) and
+     `MAVEN_GPG_PASSPHRASE`.
+
+## Each version
+
+1. **Version.** In `pom.xml`, `<version>X.Y.Z</version>` without `-SNAPSHOT`; in `native/Cargo.toml`,
+   `version = "X.Y.Z"`, then `cargo build` once in `native/` without `--locked` to update `Cargo.lock`. The
+   README names the version in its commands and in *Status*.
+2. **Changelog.** The section `## [Unreleased]` becomes `## [X.Y.Z] - YYYY-MM-DD`.
+3. **Trial.** Push the commit on a branch: the CI must be green on every system, and the release workflow
+   (it runs when the POM, `native/` or the loader change; on `main` it can also be started by hand from
+   the *Actions* tab) must be green: it builds, tries and rehearses everything except the sending.
+4. **Tag.** On `main`, `git tag -a vX.Y.Z -m "MicroRTI for Java X.Y.Z"` and push the tag.
+5. **Workflow.** The release workflow checks that the tag, the POM and the crate have the same version and
+   that the changelog has its section; builds the eight libraries; assembles the jar and runs the tests on
+   it; tries it with a JDK alone on Linux, macOS and Windows (x86-64 and ARM64), on AlmaLinux 8 and on
+   Alpine Linux; rehearses the signed bundle with a throwaway key. Then the job *send the bundle to the
+   Central Portal* waits for a reviewer of the environment `maven-central`.
+6. **Approval.** Approve the job. It rebuilds the jars, checks that they are the tried ones byte for byte,
+   signs them with the key of the project and sends the bundle to the Portal, which validates it. Nothing
+   is published: the POM sets `autoPublish` to false.
+7. **Publication.** On the page of deployments of the Portal, the deployment named `microrti X.Y.Z` is
+   *Validated*. Look at its files, then *Publish*. Or *Drop* it: nothing was published, so the tag can be
+   deleted and made again on a fixed commit. Maven Central shows a published version some minutes to some
+   hours later.
+8. **After.** `pom.xml` and `native/Cargo.toml` go to the next version (`X.Y.Z+1-SNAPSHOT` and
+   `X.Y.Z+1`), the changelog gets a new `## [Unreleased]`.
+
+## What the workflow proves before anything is sent
+
+* Each library is built on its own platform; the libraries of Linux in the images of the Python wheels
+  (`manylinux_2_28`, `musllinux_1_2`), which fixes the oldest glibc and musl they need.
+* The jar holds exactly the eight libraries, and the whole test suite passes on the libraries taken out of
+  it, on each of the six systems.
+* `examples/hello/Hello.java` runs with `java -cp microrti-X.Y.Z.jar` and nothing else (no Rust, no Maven),
+  on Java 11 and 25, copying the library to the directory of temporary files and to a directory whose
+  name has spaces and letters outside ASCII; in containers, on the JDKs of AlmaLinux 8 (glibc 2.28) and of
+  Alpine Linux (musl), where it first checks that, without `libgcc`, the error names the package.
+* The bundle has the POM and the three jars, each with its signature (checked) and its checksums, and its
+  jars are the ones that were tried: the build is reproducible (the date of the entries is the date of the
+  commit).

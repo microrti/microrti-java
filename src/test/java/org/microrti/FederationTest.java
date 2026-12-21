@@ -422,7 +422,7 @@ class FederationTest {
       assertEquals(0.0, ((HLAfloat64Time) regulating.rti.queryLogicalTime()).getValue());
       assertThrows(InvalidLookahead.class,
          () -> regulating.rti.enableTimeRegulation(Times.floatInterval(-1.0)));
-      // An interval of the other time implementation is refused before it is sent.
+      // An interval of the other time implementation, or none, is sent as no bytes and refused by the RTI.
       assertThrows(InvalidLookahead.class,
          () -> regulating.rti.enableTimeRegulation(Times.integerInterval(1)));
       assertThrows(InvalidLookahead.class, () -> regulating.rti.enableTimeRegulation(null));

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- FOM module of the tests of the support services, given with Fleet.xml: only an update rates table
+     (10.11, 10.12). -->
+<objectModel xmlns="http://standards.ieee.org/IEEE1516-2025">
+  <modelIdentification>
+    <name>UpdateRates</name>
+    <type>FOM</type>
+    <version>1.0</version>
+    <description>Update rates of the support services tests of MicroRTI for Java</description>
+  </modelIdentification>
+  <updateRates>
+    <updateRate>
+      <name>Fast</name>
+      <rate>50.0</rate>
+    </updateRate>
+    <updateRate>
+      <name>Slow</name>
+      <rate>0.5</rate>
+    </updateRate>
+  </updateRates>
+</objectModel>

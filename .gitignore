@@ -1,5 +1,6 @@
 /target/
 /native/target/
+/tools/rust-vectors/target/
 /.cargo/
 /.idea/
 /.vscode/
