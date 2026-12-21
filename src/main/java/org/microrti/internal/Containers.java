@@ -214,104 +214,104 @@ final class Containers {
       }
    }
 
-   /** Values keyed by handles of one type; a value is never null. */
-   abstract static class ValueMap<K> extends HashMap<K, byte[]> {
+   /**
+    * Values keyed by handles of one type; a value is never null. The class is generic in its values so that
+    * a value of another type is refused here, with the exception the standard asks for, and not by a cast.
+    */
+   abstract static class ValueMap<K, V> extends HashMap<K, V> {
       private static final long serialVersionUID = 1L;
 
-      private final Class<K> type;
+      private final Class<K> keys;
+      private final Class<V> values;
 
-      ValueMap(Class<K> type, int capacity) {
+      ValueMap(Class<K> keys, Class<V> values, int capacity) {
          super(Math.max(capacity, 0));
-         this.type = type;
+         this.keys = keys;
+         this.values = values;
       }
 
-      private static byte[] value(byte[] value) {
-         if (value == null) {
-            throw new IllegalArgumentException("a value cannot be null");
-         }
-         return value;
-      }
-
-      @Override
-      public byte[] put(K key, byte[] value) {
-         return super.put(member(type, key), value(value));
+      private V value(Object value) {
+         return member(values, value);
       }
 
       @Override
-      public void putAll(Map<? extends K, ? extends byte[]> entries) {
-         for (Map.Entry<? extends K, ? extends byte[]> entry : entries.entrySet()) {
-            member(type, entry.getKey());
+      public V put(K key, V value) {
+         return super.put(member(keys, key), value(value));
+      }
+
+      @Override
+      public void putAll(Map<? extends K, ? extends V> entries) {
+         for (Map.Entry<? extends K, ? extends V> entry : entries.entrySet()) {
+            member(keys, entry.getKey());
             value(entry.getValue());
          }
          super.putAll(entries);
       }
 
       @Override
-      public byte[] putIfAbsent(K key, byte[] value) {
-         return super.putIfAbsent(member(type, key), value(value));
+      public V putIfAbsent(K key, V value) {
+         return super.putIfAbsent(member(keys, key), value(value));
       }
 
       @Override
-      public byte[] replace(K key, byte[] value) {
+      public V replace(K key, V value) {
          return super.replace(key, value(value));
       }
 
       @Override
-      public boolean replace(K key, byte[] oldValue, byte[] newValue) {
+      public boolean replace(K key, V oldValue, V newValue) {
          return super.replace(key, oldValue, value(newValue));
       }
 
       @Override
-      public void replaceAll(BiFunction<? super K, ? super byte[], ? extends byte[]> function) {
+      public void replaceAll(BiFunction<? super K, ? super V, ? extends V> function) {
          super.replaceAll((key, old) -> value(function.apply(key, old)));
       }
 
       @Override
-      public byte[] computeIfAbsent(K key, Function<? super K, ? extends byte[]> function) {
-         return super.computeIfAbsent(member(type, key), function);
+      public V computeIfAbsent(K key, Function<? super K, ? extends V> function) {
+         return super.computeIfAbsent(member(keys, key), function);
       }
 
       @Override
-      public byte[] compute(K key, BiFunction<? super K, ? super byte[], ? extends byte[]> function) {
-         return super.compute(member(type, key), function);
+      public V compute(K key, BiFunction<? super K, ? super V, ? extends V> function) {
+         return super.compute(member(keys, key), function);
       }
 
       @Override
-      public byte[] merge(K key, byte[] value, BiFunction<? super byte[], ? super byte[], ? extends byte[]> function) {
-         return super.merge(member(type, key), value(value), function);
-      }
-
-      final ByteWrapper reference(Object key) {
-         byte[] value = get(key);
-         return value == null ? null : new ByteWrapper(value);
-      }
-
-      final ByteWrapper reference(Object key, ByteWrapper wrapper) {
-         byte[] value = get(key);
-         if (value == null) {
-            return null;
-         }
-         wrapper.reassign(value, 0, value.length);
-         return wrapper;
+      public V merge(K key, V value, BiFunction<? super V, ? super V, ? extends V> function) {
+         return super.merge(member(keys, key), value(value), function);
       }
    }
 
+   private static ByteWrapper reference(byte[] value) {
+      return value == null ? null : new ByteWrapper(value);
+   }
+
+   private static ByteWrapper reference(byte[] value, ByteWrapper wrapper) {
+      if (value == null) {
+         return null;
+      }
+      wrapper.reassign(value, 0, value.length);
+      return wrapper;
+   }
+
    /** Attribute values keyed by attribute handle. */
-   static final class AttributeValues extends ValueMap<AttributeHandle> implements AttributeHandleValueMap {
+   static final class AttributeValues extends ValueMap<AttributeHandle, byte[]> implements AttributeHandleValueMap {
       private static final long serialVersionUID = 1L;
 
       AttributeValues(int capacity) {
-         super(AttributeHandle.class, capacity);
+         super(AttributeHandle.class, byte[].class, capacity);
       }
 
       @Override
       public ByteWrapper getValueReference(AttributeHandle key) {
-         return reference(key);
+         return reference(get(key));
       }
 
       @Override
       public ByteWrapper getValueReference(AttributeHandle key, ByteWrapper byteWrapper) {
-         return reference(key, byteWrapper);
+         return reference(get(key), byteWrapper);
       }
 
       @Override
@@ -321,21 +321,21 @@ final class Containers {
    }
 
    /** Parameter values keyed by parameter handle. */
-   static final class ParameterValues extends ValueMap<ParameterHandle> implements ParameterHandleValueMap {
+   static final class ParameterValues extends ValueMap<ParameterHandle, byte[]> implements ParameterHandleValueMap {
       private static final long serialVersionUID = 1L;
 
       ParameterValues(int capacity) {
-         super(ParameterHandle.class, capacity);
+         super(ParameterHandle.class, byte[].class, capacity);
       }
 
       @Override
       public ByteWrapper getValueReference(ParameterHandle key) {
-         return reference(key);
+         return reference(get(key));
       }
 
       @Override
       public ByteWrapper getValueReference(ParameterHandle key, ByteWrapper byteWrapper) {
-         return reference(key, byteWrapper);
+         return reference(get(key), byteWrapper);
       }
 
       @Override
@@ -344,49 +344,57 @@ final class Containers {
       }
    }
 
-   /** Pairs of an attribute set and a region set, for the services of clause 9. */
-   static final class RegionPairs extends ArrayList<AttributeRegionAssociation>
-      implements AttributeSetRegionSetPairList {
+   /** A list whose elements are all of one type, none of them null. */
+   abstract static class TypedList<E> extends ArrayList<E> {
       private static final long serialVersionUID = 1L;
 
-      RegionPairs(int capacity) {
+      private final Class<E> type;
+
+      TypedList(Class<E> type, int capacity) {
          super(Math.max(capacity, 0));
-      }
-
-      private static AttributeRegionAssociation pair(Object element) {
-         return member(AttributeRegionAssociation.class, element);
+         this.type = type;
       }
 
       @Override
-      public boolean add(AttributeRegionAssociation element) {
-         return super.add(pair(element));
+      public boolean add(E element) {
+         return super.add(member(type, element));
       }
 
       @Override
-      public void add(int index, AttributeRegionAssociation element) {
-         super.add(index, pair(element));
+      public void add(int index, E element) {
+         super.add(index, member(type, element));
       }
 
       @Override
-      public boolean addAll(Collection<? extends AttributeRegionAssociation> elements) {
-         members(AttributeRegionAssociation.class, elements);
+      public boolean addAll(Collection<? extends E> elements) {
+         members(type, elements);
          return super.addAll(elements);
       }
 
       @Override
-      public boolean addAll(int index, Collection<? extends AttributeRegionAssociation> elements) {
-         members(AttributeRegionAssociation.class, elements);
+      public boolean addAll(int index, Collection<? extends E> elements) {
+         members(type, elements);
          return super.addAll(index, elements);
       }
 
       @Override
-      public AttributeRegionAssociation set(int index, AttributeRegionAssociation element) {
-         return super.set(index, pair(element));
+      public E set(int index, E element) {
+         return super.set(index, member(type, element));
       }
 
       @Override
-      public void replaceAll(UnaryOperator<AttributeRegionAssociation> operator) {
-         super.replaceAll(element -> pair(operator.apply(element)));
+      public void replaceAll(UnaryOperator<E> operator) {
+         super.replaceAll(element -> member(type, operator.apply(element)));
+      }
+   }
+
+   /** Pairs of an attribute set and a region set, for the services of clause 9. */
+   static final class RegionPairs extends TypedList<AttributeRegionAssociation>
+      implements AttributeSetRegionSetPairList {
+      private static final long serialVersionUID = 1L;
+
+      RegionPairs(int capacity) {
+         super(AttributeRegionAssociation.class, capacity);
       }
 
       @Override
