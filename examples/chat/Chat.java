@@ -17,15 +17,17 @@ import hla.rti1516_2025.RTIambassador;
 import hla.rti1516_2025.RegionHandleSet;
 import hla.rti1516_2025.ResignAction;
 import hla.rti1516_2025.RtiConfiguration;
+import hla.rti1516_2025.RtiFactory;
 import hla.rti1516_2025.RtiFactoryFactory;
 import hla.rti1516_2025.TransportationTypeHandle;
+import hla.rti1516_2025.encoding.DecoderException;
+import hla.rti1516_2025.encoding.EncoderFactory;
 import hla.rti1516_2025.exceptions.FederatesCurrentlyJoined;
 import hla.rti1516_2025.exceptions.FederationExecutionAlreadyExists;
 import hla.rti1516_2025.exceptions.RTIexception;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -54,6 +56,7 @@ public final class Chat extends NullFederateAmbassador {
 
    private final Map<ObjectInstanceHandle, String> room = new HashMap<>();
    private RTIambassador rti;
+   private EncoderFactory encoders;
    private String name;
    private AttributeHandle nameAttribute;
    private ParameterHandle sender;
@@ -81,7 +84,9 @@ public final class Chat extends NullFederateAmbassador {
 
    private void run(String address, String federation, String name, String fom) throws Exception {
       this.name = name;
-      rti = RtiFactoryFactory.getRtiFactory().getRtiAmbassador();
+      RtiFactory factory = RtiFactoryFactory.getRtiFactory();
+      rti = factory.getRtiAmbassador();
+      encoders = factory.getEncoderFactory();
       rti.connect(this, CallbackModel.HLA_EVOKED, RtiConfiguration.createConfiguration().withRtiAddress(address));
       try {
          rti.createFederationExecution(federation, fom);
@@ -170,27 +175,22 @@ public final class Chat extends NullFederateAmbassador {
       return lines;
    }
 
-   // The values are HLAunicodeString (IEEE Std 1516.2-2025): the number of UTF-16 code units on four bytes,
-   // then the code units, big endian. RtiFactory.getEncoderFactory() gives the encoding helpers of the
-   // standard for every data type; two short methods do for this one.
+   // The values are HLAunicodeString (IEEE Std 1516.2-2025). RtiFactory.getEncoderFactory() gives the encoding
+   // helpers of the standard for every data type of a FOM.
 
-   private static byte[] encode(String text) {
-      ByteBuffer buffer = ByteBuffer.allocate(4 + 2 * text.length()).putInt(text.length());
-      for (int i = 0; i < text.length(); i++) {
-         buffer.putChar(text.charAt(i));
-      }
-      return buffer.array();
+   private byte[] encode(String text) {
+      return encoders.createHLAunicodeString(text).toByteArray();
    }
 
-   private static String decode(byte[] value) {
+   private String decode(byte[] value) {
       if (value == null) {
          return "(missing)";
       }
-      ByteBuffer buffer = ByteBuffer.wrap(value);
-      if (value.length < 4 || buffer.getInt() != (value.length - 4) / 2 || value.length % 2 != 0) {
+      try {
+         return encoders.createHLAunicodeString().decode(value).getValue();
+      } catch (DecoderException e) {
          return "(not an HLAunicodeString)";
       }
-      return buffer.asCharBuffer().toString();
    }
 
    // ---- The callbacks of the RTI ----
