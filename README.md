@@ -21,9 +21,9 @@ The library is found by `RtiFactoryFactory` under the name `MicroRTI`. It needs 
 
 ## Status
 
-Version 0.1.0-SNAPSHOT, not published yet. A build puts the native library of the machine that builds into
-the jar; a jar for several platforms is assembled from libraries built on each of them (see
-[Building](#building)).
+Version 0.1.0-SNAPSHOT, not published yet, on top of the Rust crates 0.7.1 of MicroRTI. A build puts the
+native library of the machine that builds into the jar; a jar for several platforms is assembled from
+libraries built on each of them (see [Building](#building)).
 
 ## A first federation
 
@@ -170,8 +170,9 @@ A build needs a JDK 11 or newer and [Rust](https://rustup.rs/) 1.88 or newer; Ma
 ./mvnw verify
 ```
 
-compiles the native library (`native/`, with `cargo build --release --locked`), puts it into the classes
-as `org/microrti/native/<os>-<arch>/`, and runs the tests. The network tests and the test of the chat
+compiles the native library (`native/`, with `cargo build --release --locked`, on the crates
+`microrti-client` and `microrti-proto` of crates.io that `native/Cargo.toml` names), puts it into the
+classes as `org/microrti/native/<os>-<arch>/`, and runs the tests. The network tests and the test of the chat
 example with the Rust federate need the `microrti` and `chat` binaries of MicroRTI: they are taken from the
 environment variables `MICRORTI_BIN` and `MICRORTI_CHAT_BIN`, or from a checkout of the MicroRTI repository
 built next to this one, and skipped otherwise.
@@ -188,6 +189,10 @@ built next to this one, and skipped otherwise.
   source there needs `RUSTFLAGS="-C target-feature=-crt-static"` (cargo makes no shared library for musl
   otherwise) and puts its library under `linux-<arch>`: name it with `-Dorg.microrti.native.path`.
 * `./mvnw verify -Prelease -Dgpg.skip` also makes the sources and javadoc jars that Maven Central asks for.
+* To build on a checkout of the MicroRTI crates instead of crates.io (a version not published yet), name
+  its crates `microrti-*` in a `[patch.crates-io]` table of `.cargo/config.toml`, which git ignores, and run
+  `cargo update -p microrti-client -p microrti-proto` in `native/` first; the `Cargo.lock` this gives names
+  them by path and is never committed.
 
 The continuous integration (`.github/workflows/ci.yml`) runs the generator check, `cargo fmt`, clippy and
 the minimum Rust version, then `./mvnw verify` on Linux, macOS and Windows, each on x86-64 and ARM64, with

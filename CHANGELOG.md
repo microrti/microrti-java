@@ -6,29 +6,50 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
-The first version, on top of the MicroRTI Rust crates 0.7.1.
+The first version, for Java 11 or newer, on top of the Rust crates 0.7.1 of MicroRTI (`microrti-client`,
+`microrti-proto`).
 
 ### Added
 
 - The standard Java API of HLA 4 (IEEE Std 1516.1-2025, package `hla.rti1516_2025`): `RtiFactory` found by
   `RtiFactoryFactory` under the name `MicroRTI`, and an `RTIambassador` with every service of clauses 4 to
   10, each with exactly the exceptions of its signature.
-- Every callback of `FederateAmbassador`, in the callback models `HLA_EVOKED` and `HLA_IMMEDIATE`.
-- The logical times `HLAinteger64Time` and `HLAfloat64Time`, found by `LogicalTimeFactoryFactory`.
+- Every callback of `FederateAmbassador`, in the callback models `HLA_EVOKED` and `HLA_IMMEDIATE`. The
+  callbacks of one federate never run concurrently; an exception thrown by a callback is reported to the
+  RTI as `FederateInternalError`.
+- The logical times `HLAinteger64Time` and `HLAfloat64Time`, found by `LogicalTimeFactoryFactory`. A
+  federation execution always gets the factories of this library, whatever else the class path registers
+  under the same names.
 - The encoding helpers of the standard, every element of `hla.rti1516_2025.encoding`, given by
   `RtiFactory.getEncoderFactory()`.
 - Connections to any HLA 4 RTI over the Federate Protocol: TCP, TLS, WebSocket and secure WebSocket,
   selected by the RTI address.
 - `org.microrti.EmbeddedRti`: an RTI inside the process, reached by its ambassadors, by the RTI address
-  `embedded:` or by an address scheme of its own; a password, the period of its wall-clock work and the
-  policy for the FOM modules named by URL (`FomUrlPolicy`).
-- `org.microrti.MicroRtiAmbassador`: `close()` and `isConnected()`, on every ambassador.
-- `EmbeddedRti.unregister(scheme)`: the address scheme no longer reaches the RTI nor keeps it alive.
+  `embedded:` or by an address scheme of its own (`register`, and `unregister`, after which the scheme no
+  longer reaches the RTI nor keeps it alive); a password, the period of its wall-clock work and the policy
+  for the FOM modules named by URL (`FomUrlPolicy`).
+- `org.microrti.MicroRtiAmbassador`: `close()` and `isConnected()`, on every ambassador. An ambassador that
+  is no longer reachable is closed, except while it is connected in the model `HLA_IMMEDIATE`; it is never
+  closed while one of its services runs, a long Evoke included.
 - The connections still open when the virtual machine stops are closed, after a grace period in which the
   shutdown hooks of the federate may still resign and disconnect (`org.microrti.exit.grace`,
   `org.microrti.exit.close`).
+- A connection whose `HLA_IMMEDIATE` callback thread stops otherwise than with its end is closed: the RTI
+  resigns the federate with its Automatic Resign Directive, and the next service raises `NotConnected`.
 - FOM module designators: file paths, `file:` URIs and `jar:` URLs are read by the library, other URLs by
-  the RTI.
-- The native library for the platform that builds, loaded from the jar; a build can take libraries built
-  elsewhere for a jar of several platforms.
+  the RTI. A jar of FOM modules is not kept open once its module is read.
+- Null arguments: a null user-supplied tag is the empty tag; a null logical time or lookahead, like one of
+  the other time implementation, goes to the RTI as no time, so that the exception follows the precedence
+  of 1.6.
+- The collections of the API check every element that enters them, whichever way it comes, and refuse
+  one of another kind where 12.11.6.7 and 12.11.6.23 ask it; their `equals` never throws.
+- One jar for eight platforms, with the native library of each: Linux x86-64 and ARM64 with glibc 2.28 or
+  newer, or with musl (Alpine Linux, which needs `libgcc`), macOS ARM64 and x86-64, Windows x86-64 and
+  ARM64. Nothing to compile: the loader copies the library of the platform out of the jar, to the
+  directory of temporary files or to `-Dorg.microrti.native.directory`, or loads
+  `-Dorg.microrti.native.path`. It says why a library cannot be loaded at every attempt, and a second class
+  loader of the jar loads a copy of its own.
+- A build from source puts the native library of the machine that builds into the jar;
+  `-Dmicrorti.native.prebuilt` takes libraries built elsewhere, as the release does.
+- No dependency at run time; `Automatic-Module-Name: org.microrti`; sources and javadoc jars.
 - The examples `examples/hello` and `examples/chat`.

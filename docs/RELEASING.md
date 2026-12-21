@@ -33,6 +33,15 @@ The jar runs with Java 11 or newer on:
 
 ## Each version
 
+A version is built on crates of MicroRTI that are on crates.io: those `native/Cargo.toml` names
+(`microrti-client` and `microrti-proto`, 0.7.1 for 0.1.0) must be published first, and `Cargo.lock` takes
+them from there, never from a path (`cargo update -p microrti-client -p microrti-proto` in `native/`, with
+no `.cargo/config.toml` that redirects them). The CI checks it: `--locked` fails on a `Cargo.lock` that
+does not match `native/Cargo.toml`, or that was made with such a redirection. Its network tests run
+against the server and the `chat` federate of the MicroRTI release that `MICRORTI_REF` names in
+`.github/workflows/ci.yml`, with the SHA-256 of the six server archives (from the `sha256.sum` of that
+release): move them to the release of the crates when it exists.
+
 1. **Version.** In `pom.xml`, `<version>X.Y.Z</version>` without `-SNAPSHOT`; in `native/Cargo.toml`,
    `version = "X.Y.Z"`, then `cargo build` once in `native/` without `--locked` to update `Cargo.lock`. The
    README names the version in its commands and in *Status*.

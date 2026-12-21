@@ -76,7 +76,8 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   to a bare "nothing happened". Never weaken or delete a test to get a green run. No fixed ports, no sleeps
   a loaded machine can stretch past a deadline.
 * **The dependency on MicroRTI is a crates.io version** in `native/Cargo.toml`. A local checkout is used
-  through `.cargo/config.toml`, which is ignored by git; never commit a path dependency.
+  through `.cargo/config.toml`, which is ignored by git; never commit a path dependency, nor the
+  `Cargo.lock` such a redirection gives (`docs/RELEASING.md`).
 
 ## Tests
 
