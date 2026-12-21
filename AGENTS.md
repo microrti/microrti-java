@@ -75,6 +75,10 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   case and the exceptions it can raise. A test must fail when the code is wrong: prefer a positive witness
   to a bare "nothing happened". Never weaken or delete a test to get a green run. No fixed ports, no sleeps
   a loaded machine can stretch past a deadline.
+* **The scripted link of the tests ships.** The release runs the whole suite on the libraries it puts into
+  the jar, the tests that play the RTI through the natives `mock*` included: do not move `test-util` or
+  those natives behind a feature, which would leave those tests on a library that is not shipped (what it
+  costs: `docs/RELEASING.md`).
 * **The dependency on MicroRTI is a crates.io version** in `native/Cargo.toml`. A local checkout is used
   through `.cargo/config.toml`, which is ignored by git; never commit a path dependency, nor the
   `Cargo.lock` such a redirection gives (`docs/RELEASING.md`).
