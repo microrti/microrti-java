@@ -1,6 +1,7 @@
 package org.microrti.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -46,5 +47,20 @@ class NativeLibraryTest {
       assertEquals("libmicrorti_java.dylib", NativeLoader.fileName("macos-aarch64"));
       assertEquals("libmicrorti_java.so", NativeLoader.fileName("linux-x86_64"));
       assertEquals("microrti_java.dll", NativeLoader.fileName("windows-x86_64"));
+      assertEquals("linux-musl-x86_64", NativeLoader.platform("Linux", "amd64", true));
+      assertEquals("linux-musl-aarch64", NativeLoader.platform("Linux", "aarch64", true));
+      assertEquals("libmicrorti_java.so", NativeLoader.fileName("linux-musl-x86_64"));
+   }
+
+   @Test
+   void muslIsToldByItsDynamicLoader() {
+      assertTrue(NativeLoader.isMusl("7f0e4c2d1000-7f0e4c2e4000 r-xp 00014000 08:01 1835 /lib/ld-musl-x86_64.so.1"));
+      assertTrue(
+         NativeLoader.isMusl("ffff8a1b0000-ffff8a240000 r-xp 00000000 fd:00 77 /usr/lib/libc.musl-aarch64.so.1"));
+      assertFalse(NativeLoader.isMusl(
+         "7f61a3c28000-7f61a3dbd000 r-xp 00028000 08:01 2228 /usr/lib/x86_64-linux-gnu/libc.so.6"));
+      assertFalse(
+         NativeLoader.isMusl("7f61a3c28000-7f61a3dbd000 r-xp 00028000 08:01 2228 /opt/ld-musl-tools/libc.so.6"));
+      assertFalse(NativeLoader.isMusl("7ffd2b5e1000-7ffd2b602000 rw-p 00000000 00:00 0 [stack]"));
    }
 }

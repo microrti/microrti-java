@@ -26,6 +26,9 @@ import java.util.Locale;
  *
  * <p>On Windows a loaded library cannot be removed, so the copy has a name made from its content and is
  * used again by the next run; elsewhere the copy is removed as soon as it is loaded.
+ *
+ * <p>A Linux whose C library is musl (Alpine Linux for example) has libraries of its own, under
+ * {@code linux-musl-<arch>}: the loader tells it by the dynamic loader of musl mapped into the virtual machine.
  */
 public final class NativeLoader {
    /** System property naming the library file to load instead of the one in the jar. */
@@ -39,7 +42,8 @@ public final class NativeLoader {
 
    /** The platforms a jar of MicroRTI for Java can hold a library for. */
    private static final String[] PLATFORMS = {
-      "linux-aarch64", "linux-x86_64", "macos-aarch64", "macos-x86_64", "windows-aarch64", "windows-x86_64",
+      "linux-aarch64", "linux-musl-aarch64", "linux-musl-x86_64", "linux-x86_64", "macos-aarch64", "macos-x86_64",
+      "windows-aarch64", "windows-x86_64",
    };
 
    private static final String RESOURCE_ROOT = "/org/microrti/native/";
@@ -65,10 +69,16 @@ public final class NativeLoader {
 
    /** The directory of the library of this platform in the jar: {@code macos-aarch64} for example. */
    public static String platform() {
-      return platform(System.getProperty("os.name", ""), System.getProperty("os.arch", ""));
+      String osName = System.getProperty("os.name", "");
+      return platform(osName, System.getProperty("os.arch", ""),
+         osName.toLowerCase(Locale.ROOT).startsWith("linux") && runsOnMusl());
    }
 
    static String platform(String osName, String osArch) {
+      return platform(osName, osArch, false);
+   }
+
+   static String platform(String osName, String osArch, boolean musl) {
       String os = osName.toLowerCase(Locale.ROOT);
       String arch = osArch.toLowerCase(Locale.ROOT);
       String system;
@@ -77,7 +87,7 @@ public final class NativeLoader {
       } else if (os.startsWith("windows")) {
          system = "windows";
       } else if (os.startsWith("linux")) {
-         system = "linux";
+         system = musl ? "linux-musl" : "linux";
       } else {
          system = os.replaceAll("[^a-z0-9]+", "");
       }
@@ -90,6 +100,21 @@ public final class NativeLoader {
          processor = arch.replaceAll("[^a-z0-9_]+", "");
       }
       return system + "-" + processor;
+   }
+
+   /** True when this virtual machine runs on the C library musl: its dynamic loader is mapped. */
+   private static boolean runsOnMusl() {
+      try (java.util.stream.Stream<String> mappings = Files.lines(Paths.get("/proc/self/maps"))) {
+         return mappings.anyMatch(NativeLoader::isMusl);
+      } catch (IOException | java.io.UncheckedIOException | SecurityException e) {
+         return false;
+      }
+   }
+
+   /** True for a line of {@code /proc/self/maps} that maps the dynamic loader (and C library) of musl. */
+   static boolean isMusl(String mapping) {
+      int file = mapping.lastIndexOf('/');
+      return file >= 0 && (mapping.startsWith("ld-musl-", file + 1) || mapping.startsWith("libc.musl-", file + 1));
    }
 
    /** The file name of the library on a platform: {@code libmicrorti_java.so} on Linux for example. */
