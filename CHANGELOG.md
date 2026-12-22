@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-22
+
 ### Added
 
 - The CI runs the interoperability scenario of MicroRTI (a federate written against the standard Java API)

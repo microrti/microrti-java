@@ -23,7 +23,7 @@ The library is found by `RtiFactoryFactory` under the name `MicroRTI`. It needs 
 
 ## Status
 
-Version 0.1.0, on Maven Central as `org.microrti:microrti`, on top of the Rust crates 0.7.1 of MicroRTI. The
+Version 0.1.1, on Maven Central as `org.microrti:microrti`, on top of the Rust crates 0.7.2 of MicroRTI. The
 published jar holds the native library of eight platforms (see [Building](#building)); a build from this
 repository puts the native library of the machine that builds into the jar.
 
@@ -33,11 +33,11 @@ With Maven:
 <dependency>
   <groupId>org.microrti</groupId>
   <artifactId>microrti</artifactId>
-  <version>0.1.0</version>
+  <version>0.1.1</version>
 </dependency>
 ```
 
-With Gradle: `implementation("org.microrti:microrti:0.1.0")`. Nothing else is needed: no Rust, no other
+With Gradle: `implementation("org.microrti:microrti:0.1.1")`. Nothing else is needed: no Rust, no other
 Java library.
 
 ## A first federation
@@ -48,7 +48,7 @@ is:
 
 ```sh
 ./mvnw -q package -DskipTests
-java -cp target/microrti-0.1.1-SNAPSHOT.jar examples/hello/Hello.java
+java -cp target/microrti-0.1.1.jar examples/hello/Hello.java
 ```
 
 Its heart, with the standard API alone:
@@ -85,7 +85,7 @@ languages:
 
 ```sh
 microrti --listen tcp://127.0.0.1:15164                        # an RTI, in another terminal
-java -cp target/microrti-0.1.1-SNAPSHOT.jar examples/chat/Chat.java --name alice --rti tcp://127.0.0.1:15164
+java -cp target/microrti-0.1.1.jar examples/chat/Chat.java --name alice --rti tcp://127.0.0.1:15164
 ```
 
 ## Reaching an RTI
