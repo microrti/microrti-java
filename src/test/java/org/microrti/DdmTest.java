@@ -283,7 +283,11 @@ class DdmTest {
       RegionHandle mine = t.lanes(35, 36);
       taker.rti.associateRegionsForUpdates(ship, t.pairs(t.attributes(t.name), t.regions(mine)));
       harbor.nothing(watcher);
-      assertThrows(RegionInUseForUpdateOrSubscription.class, () -> taker.rti.deleteRegion(mine));
+      // A region that only associations waiting for an ownership use is not in use for updates (9.4, since
+      // MicroRTI 0.7.2): it is deleted, and the waiting association loses it.
+      RegionHandle spare = t.lanes(37, 38);
+      taker.rti.associateRegionsForUpdates(ship, t.pairs(t.attributes(t.name), t.regions(spare)));
+      taker.rti.deleteRegion(spare);
       taker.rti.attributeOwnershipAcquisition(ship, t.attributes(t.name), NO_TAG);
       harbor.one(owner, "requestAttributeOwnershipRelease");
       owner.rti.attributeOwnershipDivestitureIfWanted(ship, o.attributes(o.name), NO_TAG);
