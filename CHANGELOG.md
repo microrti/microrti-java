@@ -6,9 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
 ### Changed
 
-- On top of the Rust crates 0.7.3 of MicroRTI; the CI tests against the server of that release.
+- On top of the Rust crates 0.8.0 of MicroRTI (they were 0.7.2), whose changelog says more; the CI tests against the server of that release.
 - `HLAvariableArray`: elements that take no octets (records without fields, for example) decode on the count
   alone, as IEEE 1516.2 4.14.10.5 allows, instead of only while as many octets followed it. One decoded value
   has at most 65 536 such elements, those of fixed arrays, nested arrays and extendable variant records
