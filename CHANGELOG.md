@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- On top of the Rust crates 0.7.3 of MicroRTI; the CI tests against the server of that release.
+
 ### Fixed
 
 - `examples/chat/Chat.java`: a participant who left at the same moment as the last other one ended with
