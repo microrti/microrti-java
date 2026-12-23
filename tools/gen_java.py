@@ -208,11 +208,18 @@ SPECIAL = {
         "SubscribeInteractionClassWithRegionsRequest", {"active": "false"}, {}),
 }  # fmt: skip
 
-# Services the library answers itself for a region it made (a conveyed region, 9.1.7).
+# Services the library answers itself for a region it made (a conveyed region, 9.1.7), once the RTI has said that
+# no save nor restore is in progress.
 CONVEYED = {
     "getDimensionHandleSet": "return ((ConveyedRegion) region).dimensions();",
     "getRangeBounds": "return ((ConveyedRegion) region).rangeBounds(dimension);",
 }
+
+# Exceptions of services whose details the library may have to put in terms of what the federate gave.
+REFUSALS = {"InvalidRangeBound": "Codec.invalidRangeBound(rangeBounds, e.details())"}
+
+# Services whose success the library doubts for some arguments, and the check.
+AFTER = {"setRangeBounds": "Codec.requireSendable(rangeBounds);"}
 
 # Parameters of callbacks whose field has another name.
 CALLBACK_ALIASES = {"InformAttributeOwnership": {"owner": "federate"}}
@@ -380,7 +387,10 @@ def service_method(method, request, constants, aliases, messages, call_numbers, 
             out.append('      Objects.requireNonNull(%s, "%s");' % (name, name))
     if method.name in CONVEYED:
         out.append("      if (region instanceof ConveyedRegion) {")
-        out.append("         requireJoined();")
+        out.append(
+            "         requireNoSaveNorRestore(%d, %d);"
+            % (call_numbers["QueryLogicalTimeRequest"], response_numbers["QueryLogicalTimeResponse"])
+        )
         out.append("         " + CONVEYED[method.name])
         out.append("      }")
     if reads_files:
@@ -397,6 +407,8 @@ def service_method(method, request, constants, aliases, messages, call_numbers, 
     exchange = "exchange(w, %d)" % response_numbers[response]
     if result is None:
         out.append("         %s;" % exchange)
+        if method.name in AFTER:
+            out.append("         " + AFTER[method.name])
     else:
         out.append("         ProtoReader r = %s;" % exchange)
         out.append("         return %s;" % result)
@@ -404,7 +416,7 @@ def service_method(method, request, constants, aliases, messages, call_numbers, 
     out.append("         switch (e.name()) {")
     for exception in method.throws:
         out.append('            case "%s":' % exception)
-        out.append("               throw new %s(e.details());" % exception)
+        out.append("               throw %s;" % REFUSALS.get(exception, "new %s(e.details())" % exception))
     out.append("            default:")
     out.append("               throw unexpected(e);")
     out.append("         }")

@@ -89,7 +89,9 @@ final class FixedArray<T extends DataElement> extends Element<HLAfixedArray<T>> 
    @Override
    void read(ByteWrapper wrapper) throws DecoderException {
       for (T element : elements) {
+         int start = wrapper.getPos();
          Wire.decode(element, wrapper);
+         EmptyElements.count(wrapper, start);
       }
    }
 

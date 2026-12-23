@@ -6,8 +6,24 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- On top of the Rust crates 0.7.3 of MicroRTI; the CI tests against the server of that release.
+- `HLAvariableArray`: elements that take no octets (records without fields, for example) decode on the count
+  alone, as IEEE 1516.2 4.14.10.5 allows, instead of only while as many octets followed it. One decoded value
+  has at most 65 536 such elements, those of fixed arrays, nested arrays and extendable variant records
+  included, as in the Rust crates; more is a `DecoderException`.
+
 ### Fixed
 
+- A federate ambassador given to several RTI ambassadors is no longer called by two of them at once (12.8):
+  their callbacks take turns. A callback that waits for a callback of the same instance on another
+  connection, other than by a service of the library, now waits for ever.
+- Set Range Bounds with a bound outside 0 to 2^32 - 1 is refused by the RTI, so that an exception with
+  precedence over `InvalidRangeBound`, such as `FederateNotExecutionMember` or `InvalidRegion`, is the one
+  raised (10.28.5, 1.6).
+- Get Dimension Handle Set and Get Range Bounds of a conveyed region raise `SaveInProgress` and
+  `RestoreInProgress` during a save and a restore (10.26, 10.27). Each now costs an exchange with the RTI.
 - `examples/chat/Chat.java`: a participant who left at the same moment as the last other one ended with
   `FederationExecutionDoesNotExist` when that one destroyed the federation execution first.
 

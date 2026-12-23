@@ -13,7 +13,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import hla.rti1516_2025.AttributeHandleValueMap;
 import hla.rti1516_2025.CallbackModel;
 import hla.rti1516_2025.DimensionHandle;
+import hla.rti1516_2025.FederateAmbassador;
 import hla.rti1516_2025.FederateRestoreStatus;
+import hla.rti1516_2025.NullFederateAmbassador;
 import hla.rti1516_2025.OrderType;
 import hla.rti1516_2025.RangeBounds;
 import hla.rti1516_2025.RegionHandle;
@@ -40,12 +42,17 @@ import hla.rti1516_2025.time.HLAfloat64Time;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.microrti.internal.wire.ProtoWriter;
+import org.microrti.testing.Federate;
 import org.microrti.testing.Recorder;
 
 /**
@@ -161,7 +168,8 @@ class CallbackTest {
       assertSame(OrderType.TIMESTAMP, event.argument(8));
       assertEquals(new Handles.MessageRetraction(new byte[] {1, 21, 9}), event.argument(9));
 
-      // The conveyed regions are handles of the library: their ranges are answered without the RTI.
+      // The conveyed regions are handles of the library, which answers for their ranges itself; the RTI only
+      // says that neither a save nor a restore is in progress.
       RegionHandleSet regions = event.argument(5);
       assertEquals(2, regions.size(), regions.toString());
       for (RegionHandle region : regions) {
@@ -180,10 +188,65 @@ class CallbackTest {
          assertEquals(region.hashCode(), decoded.hashCode());
          assertEquals(mock.rti.getDimensionHandleSet(region), mock.rti.getDimensionHandleSet(decoded));
       }
-      assertEquals(Collections.emptyList(), mock.takeRequests(), "nothing was asked of the RTI");
+      assertEquals(Collections.singleton("QueryLogicalTimeRequest"), new HashSet<>(mock.takeRequests()),
+         "the RTI was asked nothing about the regions");
       // Any other service gives the handle to the RTI, which does not know it.
       mock.pushException("InvalidRegion", "unknown region");
       assertThrows(InvalidRegion.class, () -> mock.rti.deleteRegion(regions.iterator().next()));
+   }
+
+   /**
+    * A callback connects again another RTI ambassador with the same federate ambassador, whose Connection Lost
+    * waits for that callback to return: it is delivered while Connect waits for it.
+    */
+   @Test
+   void aCallbackMayConnectAgainAnAmbassadorWhoseConnectionLostWaitsForIt() throws Exception {
+      MockRti first = new MockRti();
+      MockRti second = new MockRti();
+      List<String> steps = Collections.synchronizedList(new ArrayList<>());
+      CountDownLatch inside = new CountDownLatch(1);
+      FederateAmbassador shared = new NullFederateAmbassador() {
+         @Override
+         public void federationSaved() throws FederateInternalError {
+            inside.countDown();
+            try {
+               Federate.awaitAtTheGate();
+               steps.add("begins");
+               // The scripted link serves one connection: this one fails, after the same wait.
+               assertThrows(ConnectionFailed.class, () -> second.rti.connect(this, CallbackModel.HLA_EVOKED));
+               steps.add("ends");
+            } catch (Exception e) {
+               throw new FederateInternalError(e.toString(), e);
+            }
+         }
+
+         @Override
+         public void connectionLost(String faultDescription) {
+            steps.add(faultDescription);
+         }
+      };
+      first.connect(shared, CallbackModel.HLA_EVOKED);
+      second.connect(shared, CallbackModel.HLA_EVOKED);
+      first.pushCallback("FederationSaved", new byte[0]);
+      second.loseConnection("cut");
+      ExecutorService pool = Executors.newCachedThreadPool(task -> {
+         Thread thread = new Thread(task);
+         thread.setDaemon(true);
+         return thread;
+      });
+      try {
+         Future<Boolean> evoke = pool.submit(() -> first.rti.evokeCallback(0));
+         assertTrue(inside.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS), "the callback began");
+         Future<Boolean> lost = pool.submit(() -> second.rti.evokeCallback(0));
+         evoke.get(2 * Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS);
+         lost.get(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS);
+         assertEquals(3, steps.size(), steps + " " + first.callbackResponses());
+         assertEquals("begins", steps.get(0));
+         assertTrue(steps.get(1).contains("cut"), steps.toString());
+         assertEquals("ends", steps.get(2));
+      } finally {
+         pool.shutdownNow();
+      }
    }
 
    @Test

@@ -40,9 +40,6 @@ import org.microrti.internal.encoding.FakeRti.FakeTime;
  * decoder allocate beyond what the octets themselves justify.
  */
 class HostileInputTest {
-   /** The datatype that meets the limit on counts: see {@link #assertStable}. */
-   private static final String ELEMENTS_WITHOUT_OCTETS = "array of records without fields";
-
    private final EncoderFactory factory = new Encoders();
    private final RTIambassador rti = new FakeRti().ambassador();
 
@@ -129,7 +126,7 @@ class HostileInputTest {
       shapes.put("array of HLAinteger64BE", () -> factory.createHLAvariableArray(integer64Factory));
       shapes.put("array of strings", () -> factory.createHLAvariableArray(stringFactory));
       shapes.put("array of arrays of arrays", () -> factory.createHLAvariableArray(octetArrayArrays));
-      shapes.put(ELEMENTS_WITHOUT_OCTETS, () -> factory.createHLAvariableArray(index -> factory.createHLAfixedRecord()));
+      shapes.put("array of records without fields", () -> factory.createHLAvariableArray(index -> factory.createHLAfixedRecord()));
       shapes.put("fixed array of records",
          () -> factory.createHLAfixedArray(index -> record(factory.createHLAinteger32BE(), factory.createHLAoctet()), 3));
       shapes.put("record", () -> record(factory.createHLAoctet(), factory.createHLAboolean(), factory.createHLAfloat64BE(),
@@ -224,8 +221,7 @@ class HostileInputTest {
             DataElement element = shape.getValue().get();
             if (decodesOrRefuses(element, octets)) {
                taken.merge(shape.getKey(), 1, Integer::sum);
-               assertStable(shape.getKey(), shape.getValue(), element, octets, extendable.containsKey(shape.getKey()),
-                  shape.getKey().equals(ELEMENTS_WITHOUT_OCTETS));
+               assertStable(shape.getKey(), shape.getValue(), element, octets, extendable.containsKey(shape.getKey()));
             } else {
                refused.merge(shape.getKey(), 1, Integer::sum);
             }
@@ -242,13 +238,11 @@ class HostileInputTest {
     * What was taken is a value: it has an encoding of the length it announces, and that encoding decodes
     * to the same encoding again.
     *
-    * <p>Two exceptions, both documented where they arise. An extendable variant record that took a
-    * discriminant it does not know has no encoding. And an array of elements without octets is only
-    * decoded while its count does not exceed the octets after it, so its own encoding, which ends at the
-    * count, is refused.
+    * <p>One exception, documented where it arises: an extendable variant record that took a discriminant it
+    * does not know has no encoding.
     */
    private static void assertStable(String shape, Supplier<DataElement> blank, DataElement element, byte[] octets,
-                                    boolean mayHaveNoEncoding, boolean countMayExceedItsOwnEncoding) {
+                                    boolean mayHaveNoEncoding) {
       byte[] encoded;
       try {
          encoded = element.toByteArray();
@@ -259,10 +253,6 @@ class HostileInputTest {
       }
       assertEquals(encoded.length, element.getEncodedLength(), shape + " after " + hex(octets));
       DataElement again = blank.get();
-      if (countMayExceedItsOwnEncoding && encoded.length == 4 && encoded[3] != 0) {
-         assertEquals("element count " + (encoded[3] & 0xFF) + " exceeds the 0 remaining octet(s)", Checks.refusal(again, encoded));
-         return;
-      }
       assertTrue(decodesOrRefuses(again, encoded), shape + " refuses its own encoding " + hex(encoded) + " of " + hex(octets));
       assertOctets(encoded, again.toByteArray(), shape + " after " + hex(octets));
    }
