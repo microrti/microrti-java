@@ -24,6 +24,7 @@ import hla.rti1516_2025.encoding.DecoderException;
 import hla.rti1516_2025.encoding.EncoderFactory;
 import hla.rti1516_2025.exceptions.FederatesCurrentlyJoined;
 import hla.rti1516_2025.exceptions.FederationExecutionAlreadyExists;
+import hla.rti1516_2025.exceptions.FederationExecutionDoesNotExist;
 import hla.rti1516_2025.exceptions.RTIexception;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -144,8 +145,8 @@ public final class Chat extends NullFederateAmbassador {
       try {
          rti.destroyFederationExecution(federation);
          closed = " and closed the room";
-      } catch (FederatesCurrentlyJoined e) {
-         // Others are still talking.
+      } catch (FederatesCurrentlyJoined | FederationExecutionDoesNotExist e) {
+         // Others are still talking, or one who left at the same moment closed the room first.
       }
       rti.disconnect();
       System.out.println("* left " + federation + closed);

@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- `examples/chat/Chat.java`: a participant who left at the same moment as the last other one ended with
+  `FederationExecutionDoesNotExist` when that one destroyed the federation execution first.
+
 ## [0.1.1] - 2026-12-22
 
 ### Added
