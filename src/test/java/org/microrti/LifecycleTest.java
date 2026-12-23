@@ -102,7 +102,9 @@ class LifecycleTest {
          Thread thread = federate.await("synchronizationPointRegistrationSucceeded").thread;
          federate.await("announceSynchronizationPoint");
          assertTrue(thread.getName().startsWith("microrti-callbacks-"), thread.getName());
-         // Nothing is left to deliver: the thread waits in the native library, out of any callback.
+         // The last callback is recorded before it returns, and an error inside a callback is a failed callback
+         // that does not stop the thread: it is stopped once it waits in the native library, out of any callback.
+         awaitInNative(new AtomicReference<>(thread), "evokeMultipleCallbacks");
          thread.stop();
          thread.join(Federate.WAIT_MILLIS);
          assertFalse(thread.isAlive());
