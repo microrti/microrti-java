@@ -77,7 +77,7 @@ final class Wire {
    /** Fails unless {@code length} octets can be read. */
    static void need(ByteWrapper wrapper, long length) throws DecoderException {
       if (length > wrapper.remaining()) {
-         throw new DecoderException("truncated input: " + length + " octet(s) needed at offset " + offset(wrapper)
+         throw new TruncatedInput("truncated input: " + length + " octet(s) needed at offset " + offset(wrapper)
             + ", " + wrapper.remaining() + " remaining");
       }
    }
@@ -142,25 +142,39 @@ final class Wire {
    }
 
    /**
-    * Reads the element count of a variable array, an HLAinteger32BE (4.14.10.5). No alignment.
+    * Reads the element count of a variable array whose elements take an octet or more each, an HLAinteger32BE
+    * (4.14.10.5). No alignment.
     *
-    * <p>A negative count is refused, and so is a count above the number of octets left: an element of almost
-    * every datatype takes at least one octet, and refusing early keeps a hostile count from driving
-    * allocations. The price is a limit of this implementation, not of the standard: an array of elements
-    * without octets (an empty fixed record, an empty fixed array) only decodes while its count does not
-    * exceed the octets that follow it.
+    * <p>A negative count is refused, and so is a count above the number of octets left: refusing early keeps
+    * a hostile count from driving allocations.
     */
    static int getCount(ByteWrapper wrapper) throws DecoderException {
+      return getCount(wrapper, 0);
+   }
+
+   /**
+    * Reads the element count of a variable array of any elements, as {@link #getCount(ByteWrapper)} does, but
+    * accepts a count above the octets left by as many elements without octets as the decoding may still
+    * produce ({@link EmptyElements}).
+    */
+   static int getElementCount(ByteWrapper wrapper) throws DecoderException {
+      return getCount(wrapper, EmptyElements.left());
+   }
+
+   private static int getCount(ByteWrapper wrapper, int withoutOctets) throws DecoderException {
       need(wrapper, COUNT_SIZE);
       int count = wrapper.getInt();
       if (count < 0) {
          throw new DecoderException("invalid element count " + count);
       }
-      if (count > wrapper.remaining()) {
-         throw new DecoderException("element count " + count + " exceeds the " + wrapper.remaining()
-            + " remaining octet(s)");
+      if (count > (long) wrapper.remaining() + withoutOctets) {
+         throw countExceeds(count, wrapper.remaining());
       }
       return count;
+   }
+
+   static DecoderException countExceeds(int count, int remaining) {
+      return new DecoderException("element count " + count + " exceeds the " + remaining + " remaining octet(s)");
    }
 
    /** Offset after {@code member} when its encoding is asked for at {@code offset}, padding included. */

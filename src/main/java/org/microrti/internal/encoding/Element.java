@@ -98,7 +98,12 @@ abstract class Element<S extends DataElement> implements DataElement {
       if (byteWrapper == null) {
          throw new DecoderException("no ByteWrapper to decode from");
       }
-      take(byteWrapper);
+      EmptyElements.begin();
+      try {
+         take(byteWrapper);
+      } finally {
+         EmptyElements.end();
+      }
       return self();
    }
 

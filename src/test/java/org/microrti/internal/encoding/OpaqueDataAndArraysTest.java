@@ -13,11 +13,14 @@ import static org.microrti.internal.encoding.Checks.join;
 import static org.microrti.internal.encoding.Checks.octets;
 import static org.microrti.internal.encoding.Checks.refusal;
 
+import hla.rti1516_2025.encoding.ByteWrapper;
+import hla.rti1516_2025.encoding.DataElement;
 import hla.rti1516_2025.encoding.DataElementFactory;
 import hla.rti1516_2025.encoding.DecoderException;
 import hla.rti1516_2025.encoding.EncoderFactory;
 import hla.rti1516_2025.encoding.HLAASCIIstring;
 import hla.rti1516_2025.encoding.HLAfixedArray;
+import hla.rti1516_2025.encoding.HLAextendableVariantRecord;
 import hla.rti1516_2025.encoding.HLAfixedRecord;
 import hla.rti1516_2025.encoding.HLAfloat64BE;
 import hla.rti1516_2025.encoding.HLAinteger16BE;
@@ -450,8 +453,8 @@ class OpaqueDataAndArraysTest {
    }
 
    /**
-    * A limit of this implementation, as in the Rust crate: elements without octets do not make a huge count
-    * acceptable. An array of such elements decodes while its count does not exceed the octets after it.
+    * Elements without octets decode on the count alone (4.14.10.5), and do not make a huge count acceptable:
+    * one value has at most 65 536 of them, the limit of the Rust crates.
     */
    @Test
    void elementsWithoutOctetsDoNotMakeAHugeCountAcceptable() throws DecoderException {
@@ -463,19 +466,121 @@ class OpaqueDataAndArraysTest {
       HLAvariableArray<HLAfixedRecord> array = factory.createHLAvariableArray(emptyRecords);
       assertEquals("element count 2147483647 exceeds the 8 remaining octet(s)",
          refusal(array, octets(0x7f, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0)));
+      assertEquals("element count 65537 exceeds the 0 remaining octet(s)", refusal(array, octets(0, 1, 0, 1)));
       assertEquals(0, array.size());
       assertTrue(asked.size() <= 1, "nothing but the boundary was asked: " + asked);
 
-      // Three empty records in front of three octets of something else.
-      array.decode(octets(0, 0, 0, 3, 1, 2, 3));
-      assertEquals(3, array.size());
-      assertOctets(octets(0, 0, 0, 3), array.toByteArray(), "three records without fields");
+      // Three empty records, whatever follows them: something else, too little or nothing.
+      for (byte[] input : List.of(octets(0, 0, 0, 3, 1, 2, 3), octets(0, 0, 0, 3, 1, 2), octets(0, 0, 0, 3))) {
+         array = factory.createHLAvariableArray(emptyRecords);
+         array.decode(input);
+         assertEquals(3, array.size());
+         assertOctets(octets(0, 0, 0, 3), array.toByteArray(), "three records without fields");
+      }
 
-      // The price of the limit: such an array is not decoded from its own encoding, which ends at the count.
-      assertEquals("element count 3 exceeds the 0 remaining octet(s)",
-         refusal(factory.createHLAvariableArray(emptyRecords), array.toByteArray()));
-      assertEquals("element count 3 exceeds the 2 remaining octet(s)",
-         refusal(factory.createHLAvariableArray(emptyRecords), octets(0, 0, 0, 3, 1, 2)));
+      // The most there may be; one more is refused before or after the count, whatever follows it.
+      array.decode(octets(0, 1, 0, 0));
+      assertEquals(65_536, array.size());
+      array.decode(octets(0, 1, 0, 0));
+      assertEquals(65_536, array.size(), "each decoding has its own elements");
+      assertEquals("more than 65536 elements without octets in one value",
+         refusal(factory.createHLAvariableArray(emptyRecords), octets(0, 1, 0, 1, 9)));
+   }
+
+   /** An element that is not of this library, around one that is. */
+   private static final class Foreign implements DataElement {
+      private final DataElement inner;
+
+      Foreign(DataElement inner) {
+         this.inner = inner;
+      }
+
+      @Override
+      public int getOctetBoundary() {
+         return inner.getOctetBoundary();
+      }
+
+      @Override
+      public void encode(ByteWrapper wrapper) {
+         inner.encode(wrapper);
+      }
+
+      @Override
+      public ByteWrapper encode() {
+         return inner.encode();
+      }
+
+      @Override
+      public int getEncodedLength() {
+         return inner.getEncodedLength();
+      }
+
+      @Override
+      public byte[] toByteArray() {
+         return inner.toByteArray();
+      }
+
+      @Override
+      public DataElement decode(ByteWrapper wrapper) throws DecoderException {
+         inner.decode(wrapper);
+         return this;
+      }
+
+      @Override
+      public DataElement decode(byte[] bytes) throws DecoderException {
+         inner.decode(bytes);
+         return this;
+      }
+   }
+
+   /** The elements without octets of all the arrays of a value count together, wherever they are. */
+   @Test
+   void theElementsWithoutOctetsOfOneValueCountTogether() throws DecoderException {
+      String tooMany = "more than 65536 elements without octets in one value";
+      DataElementFactory<HLAfixedRecord> emptyRecords = index -> factory.createHLAfixedRecord();
+      DataElementFactory<HLAvariableArray<HLAfixedRecord>> arrays = index -> factory.createHLAvariableArray(emptyRecords);
+      byte[] half = octets(0, 0, 0x80, 0);
+      byte[] halfAndOne = octets(0, 0, 0x80, 1);
+
+      // Nested variable arrays: the inner ones take octets, their elements do not.
+      HLAvariableArray<HLAvariableArray<HLAfixedRecord>> nested = factory.createHLAvariableArray(arrays);
+      nested.decode(join(octets(0, 0, 0, 2), half, half));
+      assertEquals(0x8000, nested.get(1).size());
+      assertEquals("element count 32769 exceeds the 0 remaining octet(s)",
+         refusal(factory.createHLAvariableArray(arrays), join(octets(0, 0, 0, 2), half, halfAndOne)));
+
+      // The fields of a record.
+      HLAfixedRecord record = factory.createHLAfixedRecord();
+      record.add(factory.createHLAvariableArray(emptyRecords));
+      record.add(factory.createHLAvariableArray(emptyRecords));
+      record.decode(join(half, half));
+      assertEquals("element count 32769 exceeds the 0 remaining octet(s)", refusal(record, join(half, halfAndOne)));
+
+      // A fixed array: its elements, and itself as an element.
+      DataElementFactory<HLAfixedArray<HLAfixedRecord>> triples = index -> factory.createHLAfixedArray(emptyRecords, 3);
+      factory.createHLAvariableArray(triples).decode(octets(0, 0, 0x40, 0));
+      assertEquals(tooMany, refusal(factory.createHLAvariableArray(triples), octets(0, 0, 0x40, 1)));
+
+      // The alternative of an extendable variant record, decoded within its announced length.
+      HLAfixedRecord withAlternative = factory.createHLAfixedRecord();
+      HLAextendableVariantRecord<HLAoctet> extendable =
+         factory.createHLAextendableVariantRecord(factory.createHLAoctet((byte) 1));
+      extendable.setVariant(factory.createHLAoctet((byte) 1), factory.createHLAvariableArray(emptyRecords));
+      withAlternative.add(extendable);
+      withAlternative.add(factory.createHLAvariableArray(emptyRecords));
+      byte[] alternative = octets(1, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0x80, 0);
+      withAlternative.decode(join(alternative, half));
+      assertEquals("element count 32769 exceeds the 0 remaining octet(s)",
+         refusal(withAlternative, join(alternative, halfAndOne)));
+
+      // Inside an element of another implementation, which decodes an array of this one.
+      DataElementFactory<DataElement> foreign = index -> new Foreign(factory.createHLAvariableArray(emptyRecords));
+      factory.createHLAvariableArray(foreign).decode(join(octets(0, 0, 0, 2), half, half));
+      assertEquals("element count 32769 exceeds the 0 remaining octet(s)",
+         refusal(factory.createHLAvariableArray(foreign), join(octets(0, 0, 0, 2), half, halfAndOne)));
+
+      // A refused value leaves nothing behind for the next one.
+      withAlternative.decode(join(alternative, half));
    }
 
    /** Elements are made one at a time while decoding: a count cannot make the array create ahead. */

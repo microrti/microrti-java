@@ -23,7 +23,8 @@ import java.util.Objects;
  * element, and there is none.
  *
  * <p>Decoding keeps the elements the array already has, decodes into them, and asks the factory for the
- * ones that are missing.
+ * ones that are missing. Elements that take no octets decode on the count alone, up to {@link EmptyElements#MOST}
+ * in one value.
  */
 final class VariableArray<T extends DataElement> extends Element<HLAvariableArray<T>> implements HLAvariableArray<T> {
    private final DataElementFactory<T> factory;
@@ -120,8 +121,10 @@ final class VariableArray<T extends DataElement> extends Element<HLAvariableArra
 
    @Override
    void read(ByteWrapper wrapper) throws DecoderException {
-      int count = Wire.getCount(wrapper);
-      // One element at a time: what a count makes this create is bounded by the octets that are there.
+      int count = Wire.getElementCount(wrapper);
+      int remaining = wrapper.remaining();
+      // One element at a time: what a count makes this create is bounded by the octets that are there and by
+      // the elements without octets a value may have.
       for (int index = 0; index < count; index++) {
          if (index == elements.size()) {
             if (factory == null) {
@@ -130,7 +133,14 @@ final class VariableArray<T extends DataElement> extends Element<HLAvariableArra
             }
             elements.add(FixedArray.created(factory, index));
          }
-         Wire.decode(elements.get(index), wrapper);
+         int start = wrapper.getPos();
+         try {
+            Wire.decode(elements.get(index), wrapper);
+         } catch (TruncatedInput e) {
+            // A count above the octets that follow it only holds for elements without octets.
+            throw count > remaining ? Wire.countExceeds(count, remaining) : e;
+         }
+         EmptyElements.count(wrapper, start);
       }
       truncate(count);
    }
