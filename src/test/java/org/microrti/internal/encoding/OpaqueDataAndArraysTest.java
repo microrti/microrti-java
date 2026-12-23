@@ -445,6 +445,10 @@ class OpaqueDataAndArraysTest {
       assertEquals("truncated input: 8 octet(s) needed at offset 16, 0 remaining",
          refusal(factory.createHLAvariableArray(integer64Factory), octets(0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)));
 
+      // A count above the octets, within what elements without octets could add: these elements take some.
+      assertEquals("element count 3 exceeds the 2 remaining octet(s)",
+         refusal(factory.createHLAvariableArray(octetFactory), octets(0, 0, 0, 3, 1, 2)));
+
       // A hostile count nested inside an honest one.
       DataElementFactory<HLAvariableArray<HLAoctet>> innerFactory = index -> factory.createHLAvariableArray(octetFactory);
       byte[] nested = join(octets(0, 0, 0, 2, 0, 0, 0, 1, 0xaa, 0, 0, 0), octets(0x7f, 0xff, 0xff, 0xf0, 1, 2, 3));
