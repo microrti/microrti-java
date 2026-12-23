@@ -24,6 +24,7 @@ import hla.rti1516_2025.encoding.ByteWrapper;
 import hla.rti1516_2025.exceptions.CouldNotDecode;
 import hla.rti1516_2025.exceptions.CouldNotOpenFOM;
 import hla.rti1516_2025.exceptions.InvalidRangeBound;
+import hla.rti1516_2025.exceptions.RegionDoesNotContainSpecifiedDimension;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectInputStream;
@@ -270,6 +271,11 @@ class TypesTest {
       assertThrows(CouldNotDecode.class, () -> mock.rti.getRegionHandleFactory().decode(longer, 0));
    }
 
+   /**
+    * Bounds the Federate Protocol cannot carry are refused in the order of 10.28.5 (1.6): the RTI is asked, and
+    * what it refuses first wins. Its own refusal of the bounds names those of the federate, and an RTI that
+    * would take what was sent instead does not make them valid.
+    */
    @Test
    void rangeBoundsAreUnsigned32BitNumbers() throws Exception {
       MockRti mock = new MockRti().connect(CallbackModel.HLA_EVOKED);
@@ -277,10 +283,22 @@ class TypesTest {
       Handles.Dimension dimension = new Handles.Dimension(DATA);
       mock.rti.setRangeBounds(region, dimension, new RangeBounds(0, 0xFFFFFFFFL));
       assertEquals(Collections.singletonList("SetRangeBoundsRequest"), mock.takeRequests());
-      assertThrows(InvalidRangeBound.class,
-         () -> mock.rti.setRangeBounds(region, dimension, new RangeBounds(0, 0x100000000L)));
-      assertThrows(InvalidRangeBound.class, () -> mock.rti.setRangeBounds(region, dimension, new RangeBounds(-1, 5)));
-      assertEquals(Collections.emptyList(), mock.takeRequests(), "nothing was sent");
+      for (RangeBounds bounds : Arrays.asList(new RangeBounds(0, 0x100000000L), new RangeBounds(-1, 5),
+         new RangeBounds(0x100000000L, 0x100000001L), new RangeBounds(-2, -1))) {
+         String text = "range bounds [" + bounds.lower + ", " + bounds.upper + ") are outside 0 to 4294967295";
+         assertEquals(text,
+            assertThrows(InvalidRangeBound.class, () -> mock.rti.setRangeBounds(region, dimension, bounds)).getMessage());
+         mock.pushException("InvalidRangeBound", "of the RTI");
+         assertEquals(text,
+            assertThrows(InvalidRangeBound.class, () -> mock.rti.setRangeBounds(region, dimension, bounds)).getMessage());
+         mock.pushException("RegionDoesNotContainSpecifiedDimension", "of the RTI");
+         assertThrows(RegionDoesNotContainSpecifiedDimension.class,
+            () -> mock.rti.setRangeBounds(region, dimension, bounds));
+         assertEquals(Collections.nCopies(3, "SetRangeBoundsRequest"), mock.takeRequests());
+      }
+      mock.pushException("InvalidRangeBound", "of the RTI");
+      assertEquals("of the RTI", assertThrows(InvalidRangeBound.class,
+         () -> mock.rti.setRangeBounds(region, dimension, new RangeBounds(5, 5))).getMessage());
    }
 
    @Test

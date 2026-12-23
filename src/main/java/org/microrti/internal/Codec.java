@@ -158,16 +158,35 @@ final class Codec {
       }
    }
 
-   /** Range bounds are 32-bit unsigned numbers on the wire (Annex D): anything else has no encoding. */
-   static void rangeBounds(ProtoWriter w, int field, RangeBounds bounds) throws InvalidRangeBound {
-      if (bounds.lower < 0 || bounds.lower > 0xFFFFFFFFL || bounds.upper < 0 || bounds.upper > 0xFFFFFFFFL) {
-         throw new InvalidRangeBound(
-            "range bounds [" + bounds.lower + ", " + bounds.upper + ") are outside 0 to 4294967295");
-      }
+   /**
+    * Range bounds are 32-bit unsigned numbers on the wire (Annex D). Bounds with a value outside are invalid
+    * for any dimension, but every other exception of Set Range Bounds has precedence (10.28.5, 1.6): they are
+    * sent as a range that is invalid for any dimension as well, its lower bound above its upper bound, for
+    * the RTI to refuse in its turn ({@link #invalidRangeBound} then says what the federate gave).
+    */
+   static void rangeBounds(ProtoWriter w, int field, RangeBounds bounds) {
+      boolean sendable = sendable(bounds);
       int mark = w.begin(field);
-      w.uint32(1, bounds.lower);
-      w.uint32(2, bounds.upper);
+      w.uint32(1, sendable ? bounds.lower : 0xFFFFFFFFL);
+      w.uint32(2, sendable ? bounds.upper : 0);
       w.end(mark);
+   }
+
+   private static boolean sendable(RangeBounds bounds) {
+      return bounds.lower >= 0 && bounds.lower <= 0xFFFFFFFFL && bounds.upper >= 0 && bounds.upper <= 0xFFFFFFFFL;
+   }
+
+   /** Fails for bounds that were not sent as they are, had an RTI taken the invalid range sent instead. */
+   static void requireSendable(RangeBounds bounds) throws InvalidRangeBound {
+      if (!sendable(bounds)) {
+         throw invalidRangeBound(bounds, "");
+      }
+   }
+
+   /** The refusal of these bounds by the RTI, in terms of what the federate gave. */
+   static InvalidRangeBound invalidRangeBound(RangeBounds bounds, String details) {
+      return new InvalidRangeBound(sendable(bounds) ? details
+         : "range bounds [" + bounds.lower + ", " + bounds.upper + ") are outside 0 to 4294967295");
    }
 
    // ---- Reading ----

@@ -18,6 +18,7 @@ repository encodes and decodes the Federate Protocol messages in Java and carrie
 | `src/main/java/org/microrti/` | the public additions: `EmbeddedRti`, `FomUrlPolicy`, `MicroRtiAmbassador` |
 | `.../internal/AmbassadorBase.java` | everything with state: Connect, Disconnect, Join, Resign, callback delivery, release |
 | `.../internal/RtiAmbassadorImpl.java`, `CallbackDispatcher.java`, `Enums.java`, `Exceptions.java`, `Handles.java`, `src/test/.../GeneratedTables.java` | **generated** by `tools/gen_java.py` |
+| `.../internal/FederateGate.java` | one callback at a time in a federate ambassador that several RTI ambassadors share; an operation that waits for a callback leaves the gate first (`stepOut`) |
 | `.../internal/Codec.java`, `Containers.java`, `ConveyedRegion.java`, `FomModules.java`, `Handle.java`, `wire/` | conversions, collections, module designators, the protobuf wire format |
 | `.../internal/time/`, `.../internal/encoding/` | the logical times and the encoding helpers, in Java |
 | `examples/` | programs a user runs from their source file; the tests run them too |

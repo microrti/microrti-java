@@ -97,4 +97,22 @@ public final class Federate {
       }
       rti.close();
    }
+
+   /** Waits until a thread waits to enter a federate ambassador that another thread is in. */
+   public static void awaitAtTheGate() throws InterruptedException {
+      long deadline = System.nanoTime() + WAIT_MILLIS * 1_000_000;
+      while (true) {
+         for (StackTraceElement[] stack : Thread.getAllStackTraces().values()) {
+            for (StackTraceElement frame : stack) {
+               if (frame.getClassName().endsWith(".FederateGate") && frame.getMethodName().equals("enter")) {
+                  return;
+               }
+            }
+         }
+         if (System.nanoTime() > deadline) {
+            throw new AssertionError("no thread waits for the federate ambassador");
+         }
+         Thread.sleep(2);
+      }
+   }
 }

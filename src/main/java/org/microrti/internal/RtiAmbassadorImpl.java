@@ -5493,7 +5493,7 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       RTIinternalError {
       Objects.requireNonNull(region, "region");
       if (region instanceof ConveyedRegion) {
-         requireJoined();
+         requireNoSaveNorRestore(101, 102);
          return ((ConveyedRegion) region).dimensions();
       }
       try {
@@ -5533,7 +5533,7 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
       Objects.requireNonNull(region, "region");
       Objects.requireNonNull(dimension, "dimension");
       if (region instanceof ConveyedRegion) {
-         requireJoined();
+         requireNoSaveNorRestore(101, 102);
          return ((ConveyedRegion) region).rangeBounds(dimension);
       }
       try {
@@ -5584,10 +5584,11 @@ final class RtiAmbassadorImpl extends AmbassadorBase implements MicroRtiAmbassad
          Codec.rangeBounds(w, 3, rangeBounds);
          w.end(request);
          exchange(w, 151);
+         Codec.requireSendable(rangeBounds);
       } catch (NativeException e) {
          switch (e.name()) {
             case "InvalidRangeBound":
-               throw new InvalidRangeBound(e.details());
+               throw Codec.invalidRangeBound(rangeBounds, e.details());
             case "RegionDoesNotContainSpecifiedDimension":
                throw new RegionDoesNotContainSpecifiedDimension(e.details());
             case "RegionNotCreatedByThisFederate":

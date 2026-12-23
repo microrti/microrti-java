@@ -183,6 +183,8 @@ abstract class AmbassadorBase implements AutoCloseable {
    private static final class Connection {
       final long id;
       final FederateAmbassador federate;
+      /** Keeps two connections given the same federate ambassador from calling it at once (12.8). */
+      final FederateGate gate;
       final boolean immediate;
       volatile Thread thread;
       /** Guarded by this object: a Disconnect is in progress; the connection is over. */
@@ -192,6 +194,7 @@ abstract class AmbassadorBase implements AutoCloseable {
       Connection(long id, FederateAmbassador federate, boolean immediate) {
          this.id = id;
          this.federate = federate;
+         this.gate = FederateGate.of(federate);
          this.immediate = immediate;
       }
    }
@@ -436,6 +439,32 @@ abstract class AmbassadorBase implements AutoCloseable {
          throw new WireException("the RTI answered with the response of another service");
       }
       return found;
+   }
+
+   /**
+    * What the RTI refuses during a save or a restore (10.26, 10.27), and without a membership, for a service
+    * the library answers itself: whether a save or a restore is in progress is the RTI's to say. Asked with
+    * Query Logical Time (8.18), whose exceptions are these and which changes nothing; its answer is not
+    * read. The service itself, given a region the RTI does not know, would be a failure in the reports of the
+    * Management Object Model.
+    */
+   final void requireNoSaveNorRestore(int request, int response)
+      throws SaveInProgress, RestoreInProgress, FederateNotExecutionMember, NotConnected, RTIinternalError {
+      requireJoined();
+      try {
+         ProtoWriter w = new ProtoWriter(8);
+         w.end(w.begin(request));
+         exchange(w, response);
+      } catch (NativeException e) {
+         RTIexception exception = Exceptions.create(e.name(), e.details());
+         raise(exception, SaveInProgress.class);
+         raise(exception, RestoreInProgress.class);
+         raise(exception, FederateNotExecutionMember.class);
+         raise(exception, NotConnected.class);
+         throw unexpected(e);
+      } catch (WireException e) {
+         throw malformed(e);
+      }
    }
 
    // ---- Logical times ----
@@ -696,6 +725,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          w.bytes(2, data == null ? new byte[0] : data);
          credentialsBytes = w.toByteArray();
       }
+      FederateGate gate = FederateGate.stepOut();
       lifecycle.lock();
       try {
          Connection connection = new Connection(CONNECTIONS.incrementAndGet(), federateAmbassador,
@@ -760,6 +790,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
       } finally {
          lifecycle.unlock();
+         FederateGate.stepIn(gate);
       }
    }
 
@@ -771,6 +802,7 @@ abstract class AmbassadorBase implements AutoCloseable {
       if (inCallback()) {
          throw new CallNotAllowedFromWithinCallback("Disconnect cannot be invoked from within a callback");
       }
+      FederateGate gate = FederateGate.stepOut();
       lifecycle.lock();
       try {
          Connection connection = current.get();
@@ -792,6 +824,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
       } finally {
          lifecycle.unlock();
+         FederateGate.stepIn(gate);
       }
    }
 
@@ -816,6 +849,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
          return;
       }
+      FederateGate gate = FederateGate.stepOut();
       lifecycle.lock();
       try {
          Connection connection = current.get();
@@ -827,6 +861,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
       } finally {
          lifecycle.unlock();
+         FederateGate.stepIn(gate);
       }
    }
 
@@ -1060,6 +1095,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          // Without effect in the HLA_IMMEDIATE model: the thread of the connection delivers.
          return false;
       }
+      FederateGate gate = FederateGate.stepOut();
       try {
          return multiple
             ? Native.evokeMultipleCallbacks(handle, minimum, maximum)
@@ -1072,6 +1108,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          // The federate ambassador receives its callbacks through this object, held weakly by the native
          // library: it must outlive the evoke even when the evoke is its last use.
          Reference.reachabilityFence(this);
+         FederateGate.stepIn(gate);
       }
    }
 
@@ -1089,6 +1126,8 @@ abstract class AmbassadorBase implements AutoCloseable {
    }
 
    public final void disableCallbacks() throws SaveInProgress, RestoreInProgress, RTIinternalError {
+      // Waits for the callback in progress on another thread; within a callback of its own there is none.
+      FederateGate gate = inCallback() ? null : FederateGate.stepOut();
       try {
          Native.disableCallbacks(handle);
       } catch (NativeException e) {
@@ -1098,6 +1137,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          throw unexpected(e);
       } finally {
          Reference.reachabilityFence(this);
+         FederateGate.stepIn(gate);
       }
    }
 
@@ -1175,7 +1215,12 @@ abstract class AmbassadorBase implements AutoCloseable {
             return "callback request without an alternative";
          }
          lost = field == CallbackDispatcher.CONNECTION_LOST;
-         CallbackDispatcher.dispatch(this, connection.federate, field, reader.message());
+         connection.gate.enter();
+         try {
+            CallbackDispatcher.dispatch(this, connection.federate, field, reader.message());
+         } finally {
+            connection.gate.exit();
+         }
          return null;
       } catch (FederateInternalError e) {
          LOG.log(System.Logger.Level.WARNING, "a callback failed", e);

@@ -13,6 +13,7 @@ import hla.rti1516_2025.AttributeHandleValueMap;
 import hla.rti1516_2025.AttributeRegionAssociation;
 import hla.rti1516_2025.AttributeSetRegionSetPairList;
 import hla.rti1516_2025.CallbackModel;
+import hla.rti1516_2025.DimensionHandle;
 import hla.rti1516_2025.FederateHandle;
 import hla.rti1516_2025.FederateHandleSaveStatusPair;
 import hla.rti1516_2025.FederateHandleSet;
@@ -50,6 +51,7 @@ import hla.rti1516_2025.exceptions.InvalidLogicalTime;
 import hla.rti1516_2025.exceptions.InvalidLookahead;
 import hla.rti1516_2025.exceptions.InvalidRangeBound;
 import hla.rti1516_2025.exceptions.InvalidRegion;
+import hla.rti1516_2025.exceptions.RegionDoesNotContainSpecifiedDimension;
 import hla.rti1516_2025.exceptions.InvalidUpdateRateDesignator;
 import hla.rti1516_2025.exceptions.LogicalTimeAlreadyPassed;
 import hla.rti1516_2025.exceptions.NameNotFound;
@@ -573,6 +575,13 @@ class FederationTest {
          () -> receiver.rti.setRangeBounds(near, receiving.sector, new RangeBounds(0, 1000)));
       assertThrows(InvalidRangeBound.class,
          () -> receiver.rti.setRangeBounds(near, receiving.sector, new RangeBounds(-1, 5)));
+      // Bounds the protocol cannot carry come last too (10.28.5, 1.6), and change nothing.
+      assertThrows(RegionNotCreatedByThisFederate.class,
+         () -> sender.rti.setRangeBounds(near, sending.sector, new RangeBounds(-1, 5)));
+      assertThrows(InvalidRegion.class,
+         () -> receiver.rti.setRangeBounds(copy, receiving.sector, new RangeBounds(0, 1L << 32)));
+      receiver.rti.commitRegionModifications(receiving.regions(near));
+      assertEquals(new RangeBounds(55, 56), receiver.rti.getRangeBounds(near, receiving.sector));
       assertThrows(RegionNotCreatedByThisFederate.class,
          () -> sender.rti.setRangeBounds(near, sending.sector, new RangeBounds(1, 2)));
       assertThrows(RegionInUseForUpdateOrSubscription.class, () -> receiver.rti.deleteRegion(near));
@@ -581,12 +590,12 @@ class FederationTest {
    }
 
    /**
-    * The library answers Get Range Bounds and Get Dimension Handle Set of a conveyed region itself, without
-    * knowing of a save in progress, while the RTI refuses them for a region of the federate (10.26, 10.27). A
-    * known deviation, written in {@code docs/CONFORMANCE.md}; this test fails when it is corrected.
+    * The library answers Get Range Bounds and Get Dimension Handle Set of a conveyed region itself, but refuses
+    * them during a save and a restore as the RTI does for a region of the federate (10.26, 10.27), before
+    * anything the arguments would be refused for (1.6), and answers again afterwards.
     */
    @Test
-   void aConveyedRegionIsReadEvenDuringASave() throws Exception {
+   void aConveyedRegionIsNotReadDuringASaveNorARestore() throws Exception {
       Federate sender = join("sender", CallbackModel.HLA_EVOKED);
       Federate receiver = join("receiver", CallbackModel.HLA_EVOKED);
       Fleet sending = new Fleet(sender.rti);
@@ -598,6 +607,10 @@ class FederationTest {
       sender.rti.sendInteractionWithRegions(sending.hail, sending.parameters(sending.text, "inside"),
          sending.regions(sending.region(15, 16)), new byte[0]);
       RegionHandle copy = receiver.await("receiveInteraction").<RegionHandleSet>argument(5).iterator().next();
+      byte[] otherBytes = new byte[receiving.sector.encodedLength()];
+      receiving.sector.encode(otherBytes, 0);
+      otherBytes[otherBytes.length - 1] ^= 0x55;
+      DimensionHandle other = receiver.rti.getDimensionHandleFactory().decode(otherBytes, 0);
 
       sender.rti.requestFederationSave("during");
       for (Federate federate : Arrays.asList(sender, receiver)) {
@@ -605,8 +618,9 @@ class FederationTest {
       }
       assertThrows(SaveInProgress.class, () -> receiver.rti.getRangeBounds(near, receiving.sector));
       assertThrows(SaveInProgress.class, () -> receiver.rti.getDimensionHandleSet(near));
-      assertEquals(new RangeBounds(15, 16), receiver.rti.getRangeBounds(copy, receiving.sector));
-      assertEquals(Collections.singleton(receiving.sector), receiver.rti.getDimensionHandleSet(copy));
+      assertThrows(SaveInProgress.class, () -> receiver.rti.getRangeBounds(copy, receiving.sector));
+      assertThrows(SaveInProgress.class, () -> receiver.rti.getRangeBounds(copy, other));
+      assertThrows(SaveInProgress.class, () -> receiver.rti.getDimensionHandleSet(copy));
       for (Federate federate : Arrays.asList(sender, receiver)) {
          federate.rti.federateSaveBegun();
          federate.rti.federateSaveComplete();
@@ -614,6 +628,25 @@ class FederationTest {
       for (Federate federate : Arrays.asList(sender, receiver)) {
          federate.await("federationSaved");
       }
+      assertEquals(new RangeBounds(15, 16), receiver.rti.getRangeBounds(copy, receiving.sector));
+      assertEquals(Collections.singleton(receiving.sector), receiver.rti.getDimensionHandleSet(copy));
+      assertThrows(RegionDoesNotContainSpecifiedDimension.class, () -> receiver.rti.getRangeBounds(copy, other));
+
+      sender.rti.requestFederationRestore("during");
+      for (Federate federate : Arrays.asList(sender, receiver)) {
+         federate.await("initiateFederateRestore");
+      }
+      assertThrows(RestoreInProgress.class, () -> receiver.rti.getRangeBounds(near, receiving.sector));
+      assertThrows(RestoreInProgress.class, () -> receiver.rti.getRangeBounds(copy, receiving.sector));
+      assertThrows(RestoreInProgress.class, () -> receiver.rti.getDimensionHandleSet(copy));
+      for (Federate federate : Arrays.asList(sender, receiver)) {
+         federate.rti.federateRestoreComplete();
+      }
+      for (Federate federate : Arrays.asList(sender, receiver)) {
+         federate.await("federationRestored");
+      }
+      assertEquals(new RangeBounds(15, 16), receiver.rti.getRangeBounds(copy, receiving.sector));
+      assertEquals(Collections.singleton(receiving.sector), receiver.rti.getDimensionHandleSet(copy));
    }
 
    @Test

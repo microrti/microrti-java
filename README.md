@@ -129,7 +129,8 @@ the known deviations and the inconsistencies of the Java API noticed on the way 
 * **Callback threads.** With `HLA_EVOKED`, callbacks run on the thread that invokes Evoke Callback or Evoke
   Multiple Callbacks. With `HLA_IMMEDIATE`, they run on a daemon thread of the ambassador, one per
   connection. Callbacks of one federate never run concurrently, and a callback may invoke any service but
-  the six of 12.8. An exception thrown by a callback is reported to the RTI as `FederateInternalError`
+  the six of 12.8. A federate ambassador given to several RTI ambassadors is called by one of them at a
+  time. An exception thrown by a callback is reported to the RTI as `FederateInternalError`
   and logged (`System.Logger` `org.microrti`); it does not stop the delivery.
 * **Null arguments.** A null user-supplied tag is the empty tag, as federates written for other libraries
   expect. A null logical time or lookahead, like one of the other time implementation, is no time of the
@@ -141,7 +142,8 @@ the known deviations and the inconsistencies of the Java API noticed on the way 
   argument of a service, the resign action of Set Automatic Resign Directive included, is a
   `NullPointerException` that names it. Tags delivered by callbacks are never null.
 * **Conveyed regions** (9.1.7) are region handles the library makes from the ranges the Federate Protocol
-  carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else.
+  carries; they answer Get Dimension Handle Set and Get Range Bounds and nothing else. Each answer asks the
+  RTI whether a save or a restore is in progress, which these services refuse.
 * **Logical time implementations.** A federation execution uses the logical time implementation named at
   its creation (4.1.5). For `HLAinteger64Time` and `HLAfloat64Time`, Join takes the factories of this library,
   whatever else the class path registers under these names. For any other name, Join takes the
