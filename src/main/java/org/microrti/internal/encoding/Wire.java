@@ -168,6 +168,10 @@ final class Wire {
          throw new DecoderException("invalid element count " + count);
       }
       if (count > (long) wrapper.remaining() + withoutOctets) {
+         if (withoutOctets > 0) {
+            throw new DecoderException("element count " + count + " exceeds the " + wrapper.remaining()
+               + " remaining octet(s), and one value has at most " + EmptyElements.MOST + " elements without octets");
+         }
          throw countExceeds(count, wrapper.remaining());
       }
       return count;

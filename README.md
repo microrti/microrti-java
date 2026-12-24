@@ -23,7 +23,7 @@ The library is found by `RtiFactoryFactory` under the name `MicroRTI`. It needs 
 
 ## Status
 
-Version 0.1.2, on Maven Central as `org.microrti:microrti`, on top of the Rust crates 0.8.0 of MicroRTI. The
+Version 0.1.3, on Maven Central as `org.microrti:microrti`, on top of the Rust crates 0.8.1 of MicroRTI. The
 published jar holds the native library of eight platforms (see [Building](#building)); a build from this
 repository puts the native library of the machine that builds into the jar.
 
@@ -33,11 +33,11 @@ With Maven:
 <dependency>
   <groupId>org.microrti</groupId>
   <artifactId>microrti</artifactId>
-  <version>0.1.2</version>
+  <version>0.1.3</version>
 </dependency>
 ```
 
-With Gradle: `implementation("org.microrti:microrti:0.1.2")`. Nothing else is needed: no Rust, no other
+With Gradle: `implementation("org.microrti:microrti:0.1.3")`. Nothing else is needed: no Rust, no other
 Java library.
 
 ## A first federation
@@ -48,7 +48,7 @@ is:
 
 ```sh
 ./mvnw -q package -DskipTests
-java -cp target/microrti-0.1.3-SNAPSHOT.jar examples/hello/Hello.java
+java -cp target/microrti-0.1.3.jar examples/hello/Hello.java
 ```
 
 Its heart, with the standard API alone:
@@ -85,7 +85,7 @@ languages:
 
 ```sh
 microrti --listen tcp://127.0.0.1:15164                        # an RTI, in another terminal
-java -cp target/microrti-0.1.3-SNAPSHOT.jar examples/chat/Chat.java --name alice --rti tcp://127.0.0.1:15164
+java -cp target/microrti-0.1.3.jar examples/chat/Chat.java --name alice --rti tcp://127.0.0.1:15164
 ```
 
 ## Reaching an RTI
@@ -191,8 +191,8 @@ the known deviations and the inconsistencies of the Java API noticed on the way 
 * Two threads that evoke callbacks of one ambassador at once take turns: the second waits for the first to
   return, even with a minimum time of zero.
 * A service waits for the answer of the RTI without a time limit of its own.
-* A variable array whose elements take no octets is decoded only when its element count does not exceed the
-  octets that follow it; an array made without a factory and without an element has the octet boundary of
+* One decoded value has at most 65 536 array elements that take no octets, such as records without fields;
+  an array made without a factory and without an element has the octet boundary of
   its count, 4, whatever its element type.
 * Authorization is the RTI's: the library presents `Credentials` and has no `Authorizer` of its own.
 

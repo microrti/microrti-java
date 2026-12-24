@@ -6,6 +6,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-24
+
+### Changed
+
+- On top of the Rust crates 0.8.1 of MicroRTI (they were 0.8.0); the CI tests against the server of that
+  release.
+- The refusal of the element count of an `HLAvariableArray` also names the limit of 65 536 elements without
+  octets.
+- `SECURITY.md` says how to report a vulnerability privately.
+
+### Fixed
+
+- A thread that evoked the callbacks of an RTI ambassador in a loop could keep every other thread that evoked
+  the same one, or disconnected it, waiting for as long as the loop lasted. They now take turns.
+
 ## [0.1.2] - 2026-12-23
 
 ### Changed

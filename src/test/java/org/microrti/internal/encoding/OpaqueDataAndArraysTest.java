@@ -429,12 +429,18 @@ class OpaqueDataAndArraysTest {
          refusal(array, octets(0, 0, 0, 2, 0, 0, 0, 7, 0, 0, 0, 8)));
    }
 
+   /** The refusal of a count that neither the octets left nor the elements without octets explain. */
+   private static String tooManyElements(int count, int remaining) {
+      return "element count " + count + " exceeds the " + remaining
+         + " remaining octet(s), and one value has at most 65536 elements without octets";
+   }
+
    @Test
    void variableArraysRefuseCountsThatCannotBeHonest() {
       byte[] huge = octets(0x7f, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0);
-      assertEquals("element count 2147483647 exceeds the 8 remaining octet(s)",
+      assertEquals(tooManyElements(2147483647, 8),
          refusal(factory.createHLAvariableArray(integer64Factory), huge));
-      assertEquals("element count 2147483647 exceeds the 8 remaining octet(s)",
+      assertEquals(tooManyElements(2147483647, 8),
          refusal(factory.createHLAvariableArray(octetFactory), huge));
 
       byte[] negative = octets(0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0);
@@ -452,7 +458,7 @@ class OpaqueDataAndArraysTest {
       // A hostile count nested inside an honest one.
       DataElementFactory<HLAvariableArray<HLAoctet>> innerFactory = index -> factory.createHLAvariableArray(octetFactory);
       byte[] nested = join(octets(0, 0, 0, 2, 0, 0, 0, 1, 0xaa, 0, 0, 0), octets(0x7f, 0xff, 0xff, 0xf0, 1, 2, 3));
-      assertEquals("element count 2147483632 exceeds the 3 remaining octet(s)",
+      assertEquals(tooManyElements(2147483632, 3),
          refusal(factory.createHLAvariableArray(innerFactory), nested));
    }
 
@@ -468,9 +474,9 @@ class OpaqueDataAndArraysTest {
          return factory.createHLAfixedRecord();
       };
       HLAvariableArray<HLAfixedRecord> array = factory.createHLAvariableArray(emptyRecords);
-      assertEquals("element count 2147483647 exceeds the 8 remaining octet(s)",
+      assertEquals(tooManyElements(2147483647, 8),
          refusal(array, octets(0x7f, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0)));
-      assertEquals("element count 65537 exceeds the 0 remaining octet(s)", refusal(array, octets(0, 1, 0, 1)));
+      assertEquals(tooManyElements(65537, 0), refusal(array, octets(0, 1, 0, 1)));
       assertEquals(0, array.size());
       assertTrue(asked.size() <= 1, "nothing but the boundary was asked: " + asked);
 
@@ -550,7 +556,7 @@ class OpaqueDataAndArraysTest {
       HLAvariableArray<HLAvariableArray<HLAfixedRecord>> nested = factory.createHLAvariableArray(arrays);
       nested.decode(join(octets(0, 0, 0, 2), half, half));
       assertEquals(0x8000, nested.get(1).size());
-      assertEquals("element count 32769 exceeds the 0 remaining octet(s)",
+      assertEquals(tooManyElements(32769, 0),
          refusal(factory.createHLAvariableArray(arrays), join(octets(0, 0, 0, 2), half, halfAndOne)));
 
       // The fields of a record.
@@ -558,7 +564,7 @@ class OpaqueDataAndArraysTest {
       record.add(factory.createHLAvariableArray(emptyRecords));
       record.add(factory.createHLAvariableArray(emptyRecords));
       record.decode(join(half, half));
-      assertEquals("element count 32769 exceeds the 0 remaining octet(s)", refusal(record, join(half, halfAndOne)));
+      assertEquals(tooManyElements(32769, 0), refusal(record, join(half, halfAndOne)));
 
       // A fixed array: its elements, and itself as an element.
       DataElementFactory<HLAfixedArray<HLAfixedRecord>> triples = index -> factory.createHLAfixedArray(emptyRecords, 3);
@@ -574,13 +580,13 @@ class OpaqueDataAndArraysTest {
       withAlternative.add(factory.createHLAvariableArray(emptyRecords));
       byte[] alternative = octets(1, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0x80, 0);
       withAlternative.decode(join(alternative, half));
-      assertEquals("element count 32769 exceeds the 0 remaining octet(s)",
+      assertEquals(tooManyElements(32769, 0),
          refusal(withAlternative, join(alternative, halfAndOne)));
 
       // Inside an element of another implementation, which decodes an array of this one.
       DataElementFactory<DataElement> foreign = index -> new Foreign(factory.createHLAvariableArray(emptyRecords));
       factory.createHLAvariableArray(foreign).decode(join(octets(0, 0, 0, 2), half, half));
-      assertEquals("element count 32769 exceeds the 0 remaining octet(s)",
+      assertEquals(tooManyElements(32769, 0),
          refusal(factory.createHLAvariableArray(foreign), join(octets(0, 0, 0, 2), half, halfAndOne)));
 
       // A refused value leaves nothing behind for the next one.

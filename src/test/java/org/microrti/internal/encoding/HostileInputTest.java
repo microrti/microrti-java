@@ -270,8 +270,10 @@ class HostileInputTest {
          () -> factory.<FakeTime, FakeInterval>createHLAlogicalTimeInterval(rti));
       for (Supplier<DataElement> shape : counted) {
          DataElement element = shape.get();
-         assertEquals("element count 2147483647 exceeds the 12 remaining octet(s)", Checks.refusal(element, huge),
-            element.toString());
+         String limit = element instanceof HLAvariableArray
+            ? ", and one value has at most 65536 elements without octets" : "";
+         assertEquals("element count 2147483647 exceeds the 12 remaining octet(s)" + limit,
+            Checks.refusal(element, huge), element.toString());
          assertEquals("invalid element count -2147483648", Checks.refusal(element, negative), element.toString());
       }
    }
