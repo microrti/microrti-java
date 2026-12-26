@@ -48,7 +48,7 @@ is:
 
 ```sh
 ./mvnw -q package -DskipTests
-java -cp target/microrti-0.1.3.jar examples/hello/Hello.java
+java -cp target/microrti-0.1.4-SNAPSHOT.jar examples/hello/Hello.java
 ```
 
 Its heart, with the standard API alone:
@@ -85,7 +85,7 @@ languages:
 
 ```sh
 microrti --listen tcp://127.0.0.1:15164                        # an RTI, in another terminal
-java -cp target/microrti-0.1.3.jar examples/chat/Chat.java --name alice --rti tcp://127.0.0.1:15164
+java -cp target/microrti-0.1.4-SNAPSHOT.jar examples/chat/Chat.java --name alice --rti tcp://127.0.0.1:15164
 ```
 
 ## Reaching an RTI
