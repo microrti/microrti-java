@@ -40,7 +40,7 @@ import java.util.Arrays;
  * <p>{@link #setVariant} associates and does not change the active discriminant; {@link #setDiscriminant}
  * does. Decoding writes into the active discriminant and into the alternative it selects.
  */
-final class ExtendableVariantRecord<T extends DataElement> extends Element<HLAextendableVariantRecord<T>>
+final class ExtendableVariantRecord<T extends DataElement> extends Constructed<HLAextendableVariantRecord<T>>
    implements HLAextendableVariantRecord<T> {
    /** Octet boundary of the record and of its alternatives, and the largest one an alternative may have. */
    private static final int BOUNDARY = 8;
@@ -85,14 +85,47 @@ final class ExtendableVariantRecord<T extends DataElement> extends Element<HLAex
       return BOUNDARY;
    }
 
+   @Override
+   Layout describe() {
+      return Layout.extendable(BOUNDARY, variants.alternatives());
+   }
+
+   /** The record always is where its boundary tells; an alternative may be open. */
+   @Override
+   int settledBoundary() {
+      for (DataElement alternative : variants.alternatives().values()) {
+         if (alternative != null && Layout.settledBoundary(alternative) == 0) {
+            return 0;
+         }
+      }
+      return BOUNDARY;
+   }
+
+   @Override
+   boolean covered(Layout layout) {
+      return layout.with(describe()) == layout;
+   }
+
    /** The alternative to encode, {@code null} for an enumerator without one. */
-   private DataElement alternativeToEncode() {
+   private DataElement alternativeToEncode(Layout layout) {
       DataElement alternative = variants.alternativeToEncode();
-      if (alternative != null && alternative.getOctetBoundary() > BOUNDARY) {
-         throw new EncoderException("an alternative of an HLAextendableVariantRecord has an octet boundary of "
-            + alternative.getOctetBoundary() + ", above 8");
+      if (alternative != null) {
+         int boundary = variants.place(alternative, layout).boundary();
+         if (boundary > BOUNDARY) {
+            throw new EncoderException("an alternative of an HLAextendableVariantRecord has an octet boundary of "
+               + boundary + ", above 8");
+         }
       }
       return alternative;
+   }
+
+   /**
+    * The length of the alternative as a value of its own; it starts at a multiple of 8, the largest boundary it
+    * may have, so this is also its length inside the record.
+    */
+   private int length(DataElement alternative, Layout layout) {
+      return alternative == null ? passedOn().length
+         : Wire.length(Wire.end(alternative, 0, variants.place(alternative, layout)));
    }
 
    /** The octets an enumerator without alternative passes on. */
@@ -101,21 +134,19 @@ final class ExtendableVariantRecord<T extends DataElement> extends Element<HLAex
    }
 
    @Override
-   long endFrom(long start) {
-      DataElement alternative = alternativeToEncode();
-      long at = Wire.end(variants.discriminant(), start);
+   long endFrom(long start, Layout layout) {
+      DataElement alternative = alternativeToEncode(layout);
+      long at = Wire.end(variants.discriminant(), start, Layout.of(variants.discriminant()));
       at = Wire.aligned(at, Wire.COUNT_BOUNDARY) + Wire.COUNT_SIZE;
       at = Wire.aligned(at, BOUNDARY);
-      return at + (alternative != null ? alternative.getEncodedLength() : passedOn().length);
+      return at + length(alternative, layout);
    }
 
    @Override
-   void write(ByteWrapper wrapper) {
-      DataElement alternative = alternativeToEncode();
-      // The length of the alternative as a value of its own; it starts at a multiple of 8, the largest
-      // boundary it may have, so this is also its length inside the record.
-      int length = alternative != null ? alternative.getEncodedLength() : passedOn().length;
-      Wire.encode(variants.discriminant(), wrapper);
+   void write(ByteWrapper wrapper, Layout layout) {
+      DataElement alternative = alternativeToEncode(layout);
+      int length = length(alternative, layout);
+      Wire.encode(variants.discriminant(), wrapper, Layout.of(variants.discriminant()));
       Wire.pad(wrapper, Wire.COUNT_BOUNDARY);
       Wire.put(wrapper, length, Wire.COUNT_SIZE, true);
       Wire.pad(wrapper, BOUNDARY);
@@ -125,7 +156,7 @@ final class ExtendableVariantRecord<T extends DataElement> extends Element<HLAex
       }
       Wire.room(wrapper, length);
       ByteWrapper window = wrapper.slice(length);
-      Wire.encode(alternative, window);
+      Wire.encode(alternative, window, variants.place(alternative, layout));
       if (window.remaining() != 0) {
          throw new EncoderException("an alternative of an HLAextendableVariantRecord announced " + length
             + " octet(s) and wrote " + (length - window.remaining()));
@@ -134,8 +165,8 @@ final class ExtendableVariantRecord<T extends DataElement> extends Element<HLAex
    }
 
    @Override
-   void read(ByteWrapper wrapper) throws DecoderException {
-      Wire.decode(variants.discriminant(), wrapper);
+   void read(ByteWrapper wrapper, Layout layout) throws DecoderException {
+      Wire.decode(variants.discriminant(), wrapper, Layout.of(variants.discriminant()));
       Wire.skip(wrapper, Wire.COUNT_BOUNDARY);
       int length = (int) Wire.get(wrapper, Wire.COUNT_SIZE, true);
       if (length < 0) {
@@ -156,13 +187,14 @@ final class ExtendableVariantRecord<T extends DataElement> extends Element<HLAex
       DataElement alternative = known ? variants.alternative() : null;
       uninterpreted = null;
       if (alternative != null) {
-         if (alternative.getOctetBoundary() > BOUNDARY) {
+         Layout place = variants.place(alternative, layout);
+         if (place.boundary() > BOUNDARY) {
             throw new DecoderException("an alternative of an HLAextendableVariantRecord has an octet boundary of "
-               + alternative.getOctetBoundary() + ", above 8");
+               + place.boundary() + ", above 8");
          }
          // The alternative cannot read past the announced length, whatever follows the record.
          ByteWrapper window = wrapper.slice(length);
-         Wire.decode(alternative, window);
+         Wire.decode(alternative, window, place);
          if (window.remaining() != 0) {
             throw new DecoderException("an alternative of an HLAextendableVariantRecord announces " + length
                + " octet(s) but its datatype uses " + (length - window.remaining()));

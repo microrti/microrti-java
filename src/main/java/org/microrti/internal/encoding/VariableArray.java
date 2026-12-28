@@ -4,6 +4,7 @@ import hla.rti1516_2025.encoding.ByteWrapper;
 import hla.rti1516_2025.encoding.DataElement;
 import hla.rti1516_2025.encoding.DataElementFactory;
 import hla.rti1516_2025.encoding.DecoderException;
+import hla.rti1516_2025.encoding.EncoderException;
 import hla.rti1516_2025.encoding.HLAvariableArray;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -15,9 +16,10 @@ import java.util.Objects;
  * HLAvariableArray (IEEE 1516.2-2025, 4.14.10.5): the number of elements as an HLAinteger32BE, then the
  * elements of one datatype in order, each at its octet boundary, and nothing after the last one.
  *
- * <p>The octet boundary is the larger of 4 and the boundary of the element datatype, which the first element
- * tells. An array without elements asks its factory for an element, once, to learn that boundary; without
- * a factory it cannot know it and takes 4.
+ * <p>The octet boundary is the larger of 4 and the boundary of the element datatype, which the elements tell
+ * ({@link Layout}). If they leave something open, or if there are none, the elements the array had before and
+ * the one its factory makes for the index 0, which it is asked for once, say more. An array that never had an
+ * element nor a factory cannot know the boundary and takes 4.
  *
  * <p>An array without elements is its count alone: the clause places padding after the count for the first
  * element, and there is none.
@@ -26,12 +28,18 @@ import java.util.Objects;
  * ones that are missing. Elements that take no octets decode on the count alone, up to {@link EmptyElements#MOST}
  * in one value.
  */
-final class VariableArray<T extends DataElement> extends Element<HLAvariableArray<T>> implements HLAvariableArray<T> {
+final class VariableArray<T extends DataElement> extends Constructed<HLAvariableArray<T>>
+   implements HLAvariableArray<T> {
+   private static final String NAME = "HLAvariableArray";
+
    private final DataElementFactory<T> factory;
    private final List<T> elements;
 
-   /** Octet boundary of an element made by the factory, 0 until it has been asked. */
-   private int boundaryOfFactoryElement;
+   /** The element the factory makes for the index 0, {@code null} until it has been asked. */
+   private T model;
+
+   /** What elements that are no longer there said of their datatype. */
+   private Layout dropped = Layout.UNTOLD;
 
    VariableArray(DataElementFactory<T> factory, T[] elements) {
       Objects.requireNonNull(elements, "an HLAvariableArray has no null list of elements");
@@ -80,49 +88,116 @@ final class VariableArray<T extends DataElement> extends Element<HLAvariableArra
 
    private void truncate(int size) {
       if (elements.size() > size) {
+         Layout said = Layout.together(NAME, elements);
+         if (said.problem() == null) {
+            dropped = said.withHint(dropped);
+         }
          elements.subList(size, elements.size()).clear();
       }
    }
 
-   private int elementBoundary() {
-      if (!elements.isEmpty()) {
-         return elements.get(0).getOctetBoundary();
+   /** The element the factory makes to tell its datatype, {@code null} if there is none. */
+   private T model() {
+      if (model == null && factory != null) {
+         try {
+            model = FixedArray.created(factory, 0);
+         } catch (RuntimeException e) {
+            if (elements.isEmpty()) {
+               throw e;
+            }
+            // The factory of a federate that only sends may not be made to be called; the elements do without.
+         }
       }
-      if (factory == null) {
-         return 1;
+      return model;
+   }
+
+   /** The octet boundary of the elements if they, or the one of the factory if there are none, are settled; or 0. */
+   private int settledElement() {
+      T made = elements.isEmpty() ? model() : null;
+      return made == null ? Layout.settledBoundary(elements) : Layout.settledBoundary(made);
+   }
+
+   @Override
+   int settledBoundary() {
+      int element = settledElement();
+      return element == 0 ? 0 : Math.max(Wire.COUNT_BOUNDARY, element);
+   }
+
+   /** All that is said of the element datatype: by the elements, and then by what may say more. */
+   private Layout said() {
+      Layout said = Layout.together(NAME, elements);
+      if (Layout.settledBoundary(elements) > 0) {
+         return said;
       }
-      if (boundaryOfFactoryElement == 0) {
-         boundaryOfFactoryElement = Math.max(1, FixedArray.created(factory, 0).getOctetBoundary());
+      said = said.withHint(dropped);
+      T made = model();
+      return made == null ? said : said.withHint(Layout.whole(made));
+   }
+
+   /** What there is to know to place the elements, by the layout of the array. */
+   private Layout element(Layout layout) {
+      if (layout.element() != null) {
+         return layout.element();
       }
-      return boundaryOfFactoryElement;
+      int settled = settledElement();
+      return settled > 0 ? Layout.value(settled) : said();
    }
 
    @Override
    public int getOctetBoundary() {
-      return Wire.larger(Wire.COUNT_BOUNDARY, elementBoundary());
+      return Layout.of(this).boundary();
    }
 
    @Override
-   long endFrom(long start) {
+   Layout describe() {
+      return Layout.counted(said());
+   }
+
+   @Override
+   boolean covered(Layout layout) {
+      return layout.with(describe()) == layout;
+   }
+
+   @Override
+   long endFrom(long start, Layout layout) {
       long at = start + Wire.COUNT_SIZE;
-      for (T element : elements) {
-         at = Wire.end(element, at);
+      if (elements.isEmpty()) {
+         return at;
+      }
+      Layout element = element(layout);
+      for (T member : elements) {
+         at = Wire.end(member, at, element);
+      }
+      if (element.problem() != null) {
+         throw new EncoderException(element.problem());
       }
       return at;
    }
 
    @Override
-   void write(ByteWrapper wrapper) {
+   void write(ByteWrapper wrapper, Layout layout) {
       Wire.putCount(wrapper, elements.size());
-      for (T element : elements) {
-         Wire.encode(element, wrapper);
+      if (elements.isEmpty()) {
+         return;
+      }
+      Layout element = element(layout);
+      for (T member : elements) {
+         Wire.encode(member, wrapper, element);
       }
    }
 
    @Override
-   void read(ByteWrapper wrapper) throws DecoderException {
+   void read(ByteWrapper wrapper, Layout layout) throws DecoderException {
       int count = Wire.getElementCount(wrapper);
+      if (count == 0) {
+         truncate(0);
+         return;
+      }
       int remaining = wrapper.remaining();
+      Layout element = element(layout);
+      if (element.problem() != null) {
+         throw new DecoderException(element.problem());
+      }
       // One element at a time: what a count makes this create is bounded by the octets that are there and by
       // the elements without octets a value may have.
       for (int index = 0; index < count; index++) {
@@ -131,11 +206,16 @@ final class VariableArray<T extends DataElement> extends Element<HLAvariableArra
                throw new DecoderException("an HLAvariableArray without a DataElementFactory cannot decode "
                   + count + " elements into the " + elements.size() + " it has");
             }
-            elements.add(FixedArray.created(factory, index));
+            T made = FixedArray.created(factory, index);
+            if (!element.places(made)) {
+               throw new DecoderException("the DataElementFactory of an HLAvariableArray makes element " + index
+                  + " of another datatype than the elements before it");
+            }
+            elements.add(made);
          }
          int start = wrapper.getPos();
          try {
-            Wire.decode(elements.get(index), wrapper);
+            Wire.decode(elements.get(index), wrapper, element);
          } catch (TruncatedInput e) {
             // A count above the octets that follow it only holds for elements without octets.
             throw count > remaining ? Wire.countExceeds(count, remaining) : e;

@@ -181,23 +181,25 @@ final class Wire {
       return new DecoderException("element count " + count + " exceeds the " + remaining + " remaining octet(s)");
    }
 
-   /** Offset after {@code member} when its encoding is asked for at {@code offset}, padding included. */
-   static long end(DataElement member, long offset) {
-      if (member instanceof Element) {
-         return ((Element<?>) member).end(offset);
-      }
-      return aligned(offset, member.getOctetBoundary()) + member.getEncodedLength();
+   /**
+    * Offset after {@code member} when its encoding is asked for at {@code offset}, padding included.
+    *
+    * @param layout how to place it and its parts
+    */
+   static long end(DataElement member, long offset, Layout layout) {
+      long start = aligned(offset, layout.boundary());
+      return member instanceof Element ? ((Element<?>) member).endFrom(start, layout) : start + member.getEncodedLength();
    }
 
-   /** Encodes a member of a constructed element at its octet boundary. */
-   static void encode(DataElement member, ByteWrapper wrapper) {
+   /** Encodes a member of a constructed element at its octet boundary; the layout is as for {@link #end}. */
+   static void encode(DataElement member, ByteWrapper wrapper, Layout layout) {
+      pad(wrapper, layout.boundary());
       if (member instanceof Element) {
-         ((Element<?>) member).place(wrapper);
+         ((Element<?>) member).write(wrapper, layout);
          return;
       }
-      // An element of another implementation: aligned here in case it does not align itself, and a wrapper
+      // An element of another implementation: aligned above in case it does not align itself, and a wrapper
       // it overruns is reported as what it is.
-      pad(wrapper, member.getOctetBoundary());
       try {
          member.encode(wrapper);
       } catch (IndexOutOfBoundsException e) {
@@ -205,13 +207,13 @@ final class Wire {
       }
    }
 
-   /** Decodes a member of a constructed element at its octet boundary. */
-   static void decode(DataElement member, ByteWrapper wrapper) throws DecoderException {
+   /** Decodes a member of a constructed element at its octet boundary; the layout is as for {@link #end}. */
+   static void decode(DataElement member, ByteWrapper wrapper, Layout layout) throws DecoderException {
+      skip(wrapper, layout.boundary());
       if (member instanceof Element) {
-         ((Element<?>) member).take(wrapper);
+         ((Element<?>) member).read(wrapper, layout);
          return;
       }
-      skip(wrapper, member.getOctetBoundary());
       try {
          member.decode(wrapper);
       } catch (IndexOutOfBoundsException | NegativeArraySizeException e) {

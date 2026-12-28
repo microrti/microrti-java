@@ -79,6 +79,25 @@ final class Variants<T extends DataElement> {
       return alternative;
    }
 
+   /** All the alternatives by discriminant, {@code null} for a discriminant without one. */
+   Map<?, DataElement> alternatives() {
+      return alternatives;
+   }
+
+   /**
+    * What is wrong with an active discriminant that has no alternative here and has one by the layout of the record,
+    * {@code null} if nothing is.
+    */
+   String missing(Layout layout) {
+      return !layout.hasAlternative(new Key(discriminant.toByteArray())) ? null : "the discriminant " + discriminant
+         + " has no alternative in this HLAvariantRecord and has one in another element of the array";
+   }
+
+   /** How to place the alternative of the active discriminant, by the layout of the record. */
+   Layout place(DataElement alternative, Layout layout) {
+      return layout.alternative(new Key(discriminant.toByteArray()), alternative);
+   }
+
    /** The largest octet boundary of all the alternatives, 1 without any. */
    int alternativeBoundary() {
       int boundary = 1;
