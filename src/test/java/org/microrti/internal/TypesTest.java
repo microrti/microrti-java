@@ -16,6 +16,7 @@ import hla.rti1516_2025.AttributeHandleValueMap;
 import hla.rti1516_2025.AttributeRegionAssociation;
 import hla.rti1516_2025.AttributeSetRegionSetPairList;
 import hla.rti1516_2025.CallbackModel;
+import hla.rti1516_2025.DimensionHandle;
 import hla.rti1516_2025.ObjectClassHandle;
 import hla.rti1516_2025.ObjectClassHandleFactory;
 import hla.rti1516_2025.RangeBounds;
@@ -41,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -269,6 +271,36 @@ class TypesTest {
       RegionHandle decoded = mock.rti.getRegionHandleFactory().decode(region.data, 0);
       assertEquals(region, decoded);
       assertThrows(CouldNotDecode.class, () -> mock.rti.getRegionHandleFactory().decode(longer, 0));
+   }
+
+   /**
+    * A handle received as a value holds what another federate wrote (12.2): here a conveyed region whose
+    * dimension is a conveyed region, four thousand times. The bytes of a dimension are not looked into, so that
+    * the depth costs nothing: the thread has a small stack.
+    */
+   @Test
+   void aConveyedRegionNestedByAnotherFederateIsNotFollowed() throws Exception {
+      byte[] nested = {1};
+      for (int level = 0; level < 4000; level++) {
+         nested = ConveyedRegion.of(Collections.singletonMap(new Handles.Dimension(nested), new RangeBounds(0, 1))).data;
+      }
+      byte[] received = nested;
+      MockRti mock = new MockRti().connect(CallbackModel.HLA_EVOKED).join("HLAfloat64Time");
+      AtomicReference<Throwable> failure = new AtomicReference<>();
+      Thread thread = new Thread(null, () -> {
+         try {
+            RegionHandle region = mock.rti.getRegionHandleFactory().decode(received, 0);
+            DimensionHandle dimension = ((ConveyedRegion) region).dimensions().iterator().next();
+            assertEquals("RegionHandle(conveyed " + dimension + "=[0, 1))", region.toString());
+            assertTrue(dimension.toString().startsWith("DimensionHandle(4d6963726f525449"), "the bytes in hexadecimal");
+            assertEquals(region, throughSerialization(region));
+         } catch (Throwable e) {
+            failure.set(e);
+         }
+      }, "small stack", 128 * 1024);
+      thread.start();
+      thread.join();
+      assertNull(failure.get(), () -> "a nested region: " + failure.get());
    }
 
    /**

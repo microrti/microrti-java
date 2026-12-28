@@ -22,6 +22,9 @@ import java.util.Random;
 final class DescribedValues {
    static final int ROUNDS = 10_000;
 
+   /** Of the outermost datatype; one of depth 0 has no parts. */
+   private static final int DEPTH = 4;
+
    private enum Kind { OCTET, INTEGER16, INTEGER32, INTEGER64, TEXT, RECORD, VARIANT, EXTENDABLE, VARIABLE, FIXED }
 
    /** A datatype: the fields of a record, the alternatives of a variant record, the element of an array. */
@@ -105,10 +108,14 @@ final class DescribedValues {
 
    // --- Datatypes and values ---------------------------------------------------------------------------------
 
-   Type type(int depth) {
+   Type type() {
+      return type(DEPTH);
+   }
+
+   private Type type(int depth) {
       Kind[] kinds = Kind.values();
       Kind kind = kinds[random.nextInt(Kind.TEXT.ordinal() + 1)];
-      if (depth == 3) {
+      if (depth == DEPTH) {
          // The outermost is a record, so that something is placed behind something else.
          kind = Kind.RECORD;
       } else if (depth > 0 && random.nextInt(3) > 0) {
@@ -125,7 +132,8 @@ final class DescribedValues {
          case EXTENDABLE:
             type.discriminant = new Type(random.nextBoolean() ? Kind.OCTET : Kind.INTEGER32);
             for (int key = 1 + random.nextInt(3); key > 0; key--) {
-               type.alternatives.put(key, random.nextInt(4) == 0 ? null : type(depth - 1));
+               // One has data: a datatype of which no enumerator has any is not told from one nobody described.
+               type.alternatives.put(key, key > 1 && random.nextInt(4) == 0 ? null : type(depth - 1));
             }
             break;
          case FIXED:
@@ -306,12 +314,18 @@ final class DescribedValues {
       return element(type, value(type), says);
    }
 
-   /** Any number of elements that say what they hold, and one, drawn at random, that says all. */
+   /**
+    * Any number of elements that say what they hold, and one, drawn at random, that says all: if it left
+    * something out, the others would be all there is, and what they do not say could not be seen.
+    */
    private DataElement[] elements(Type type, List<?> values, boolean one) {
       DataElement[] elements = new DataElement[values.size()];
       int all = one && elements.length > 0 ? random.nextInt(elements.length) : -1;
       for (int i = 0; i < elements.length; i++) {
+         boolean before = leavesOut;
+         leavesOut &= elements.length == 1;
          elements[i] = element(type, values.get(i), i == all ? Says.ALL : Says.WHAT_IT_HOLDS);
+         leavesOut = before;
       }
       return elements;
    }

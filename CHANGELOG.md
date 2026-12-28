@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- `HLAvariableArray` and `HLAfixedArray` of variant records could give or read wrong octets without an exception
+  when their first element, or the element their `DataElementFactory` makes, did not have every variant of the
+  datatype. In a record, such an array could be decoded as empty. The array now puts together what its elements
+  and its factory say, and its octets are those of the datatype as soon as one of them has every variant.
+- An array whose factory makes an `HLAvariantRecord` without variants, and that has no element with one, is
+  refused with `EncoderException` or `DecoderException` behind another field of a record: nothing tells where it
+  starts. **A federate that sends or receives such an array, an empty one for example, must now give the record of
+  its factory every variant, with `setVariant`**;
+  the octets were right only if no alternative has an octet boundary above 4 (that of an `HLAfloat64BE` is 8).
+- An array whose elements cannot be of one datatype is refused.
+
 ## [0.1.3] - 2026-12-24
 
 ### Changed

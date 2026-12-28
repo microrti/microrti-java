@@ -50,22 +50,30 @@ final class Layout {
    /** Fields by index, alternatives by discriminant ({@code null} for none), or the element of an array. */
    private final Map<Object, Layout> parts;
 
+   /** What is wrong with the description itself, whatever its parts are; {@code null} if nothing is. */
+   private final String doubt;
+
    private final int boundary;
    private final int partsBoundary;
    private final String problem;
 
-   private Layout(Kind kind, int own, Map<Object, Layout> parts, String problem) {
+   private Layout(Kind kind, int own, Map<Object, Layout> parts, String doubt) {
       this.kind = kind;
       this.own = own;
       this.parts = parts;
+      this.doubt = doubt;
       int largest = 1;
-      String first = problem;
+      boolean alternatives = false;
+      String first = null;
       for (Layout part : parts.values()) {
          if (part != null) {
+            alternatives = true;
             largest = Math.max(largest, part.boundary);
             first = first == null ? part.problem : first;
          }
       }
+      // Who gave a record no variant left them all to others, and enumerators without alternative are not enough.
+      first = alternatives ? first : doubt;
       partsBoundary = largest;
       // An extendable record is placed the same whatever its alternatives are (4.14.10.3).
       boundary = kind == Kind.EXTENDABLE ? own : Math.max(own, largest);
@@ -189,10 +197,10 @@ final class Layout {
     * {@code null} if they cannot be of one datatype.
     */
    Layout with(Layout other) {
-      if (other == this || other.kind == Kind.UNTOLD || kind == Kind.CONFLICT) {
+      if (other == this || other.kind == Kind.UNTOLD) {
          return this;
       }
-      if (kind == Kind.UNTOLD || other.kind == Kind.CONFLICT) {
+      if (kind == Kind.UNTOLD) {
          return other;
       }
       if (kind == Kind.VALUE || other.kind == Kind.VALUE) {
@@ -224,7 +232,11 @@ final class Layout {
             together.put(part.getKey(), both);
          }
       }
-      return together == null ? this : new Layout(kind, own, together, null);
+      String either = doubt == null ? other.doubt : doubt;
+      if (together == null && either == doubt) {
+         return this;
+      }
+      return new Layout(kind, own, together == null ? parts : together, either);
    }
 
    /** What this says with a hint, which is left aside if it is of something else. */
@@ -274,14 +286,14 @@ final class Layout {
       return true;
    }
 
-   boolean coversVariants(DataElement discriminant, Map<?, DataElement> alternatives) {
-      if (kind != Kind.VARIANTS || own != discriminant.getOctetBoundary()) {
+   boolean coversVariants(Map<?, DataElement> alternatives) {
+      if (kind != Kind.VARIANTS || alternatives.isEmpty()) {
          return false;
       }
       for (Map.Entry<?, DataElement> alternative : alternatives.entrySet()) {
          Layout part = parts.get(alternative.getKey());
          DataElement value = alternative.getValue();
-         if (part == null ? value != null || !parts.containsKey(alternative.getKey()) : value != null && !part.covers(value)) {
+         if (value != null && (part == null || !part.covers(value))) {
             return false;
          }
       }

@@ -73,7 +73,7 @@ final class VariantRecord<T extends DataElement> extends Constructed<HLAvariantR
 
    @Override
    boolean covered(Layout layout) {
-      return layout.coversVariants(variants.discriminant(), variants.alternatives());
+      return layout.coversVariants(variants.alternatives());
    }
 
    /** The layout with the alternatives, which one that is only a boundary does not have. */

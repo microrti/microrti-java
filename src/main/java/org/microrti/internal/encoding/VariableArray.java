@@ -125,11 +125,7 @@ final class VariableArray<T extends DataElement> extends Constructed<HLAvariable
 
    /** All that is said of the element datatype: by the elements, and then by what may say more. */
    private Layout said() {
-      Layout said = Layout.together(NAME, elements);
-      if (Layout.settledBoundary(elements) > 0) {
-         return said;
-      }
-      said = said.withHint(dropped);
+      Layout said = Layout.together(NAME, elements).withHint(dropped);
       T made = model();
       return made == null ? said : said.withHint(Layout.whole(made));
    }

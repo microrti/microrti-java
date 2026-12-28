@@ -16,6 +16,7 @@ import hla.rti1516_2025.encoding.DecoderException;
 import hla.rti1516_2025.encoding.EncoderException;
 import hla.rti1516_2025.encoding.EncoderFactory;
 import hla.rti1516_2025.encoding.HLAextendableVariantRecord;
+import hla.rti1516_2025.encoding.HLAfixedArray;
 import hla.rti1516_2025.encoding.HLAfixedRecord;
 import hla.rti1516_2025.encoding.HLAfloat64BE;
 import hla.rti1516_2025.encoding.HLAinteger32BE;
@@ -155,6 +156,10 @@ class DescribedElementsTest {
       first.decode(hex("00 00 00 00 08"));
       assertEquals((byte) 8, ((HLAoctet) first.get(1)).getValue());
 
+      ByteWrapper wrapper = new ByteWrapper(4);
+      alone.encode(wrapper);
+      assertEquals(4, wrapper.getPos());
+
       // The elements of a value that has some are not at a known place.
       assertSaysWhatToDo(refusal(alone, hex("00 00 00 01 00 00 00 00  00 00 00 01 00 00 00 00  00 00 00 00")));
       assertSaysWhatToDo(refusal(first, hex("00 00 00 01 00 00 00 00  00 00 00 01 00 00 00 00  00 00 00 00  09")));
@@ -234,6 +239,12 @@ class DescribedElementsTest {
       DataElementFactory<DataElement> octets = index -> factory.createHLAoctet();
       assertOctets(TEXT_AND_NUMBER, framed(factory.createHLAvariableArray(octets, text, number)).toByteArray(),
          "a factory of something else");
+
+      // Without elements it is the only one to ask, and its failure is not hidden behind a boundary.
+      HLAvariableArray<HLAvariantRecord<HLAinteger32BE>> empty = factory.createHLAvariableArray(index -> {
+         throw new UnsupportedOperationException("this federate does not receive");
+      });
+      assertThrows(UnsupportedOperationException.class, () -> framed(empty).toByteArray());
    }
 
    /** One element or the factory describes the datatype: every element is placed by it, whatever its order. */
@@ -292,8 +303,37 @@ class DescribedElementsTest {
          "an array in an array");
       assertOctets(factory.createHLAfixedArray(chosen(text("a")), chosen(text("b"))).toByteArray(),
          factory.createHLAfixedArray(chosen(textAlone("a")), chosen(text("b"))).toByteArray(), "an alternative");
-      assertOctets(factory.createHLAfixedArray(extended(text("a")), extended(text("b"))).toByteArray(),
-         factory.createHLAfixedArray(extended(textAlone("a")), extended(text("b"))).toByteArray(), "an extendable record");
+      byte[] extendables = factory.createHLAfixedArray(extended(text("a")), extended(text("b"))).toByteArray();
+      HLAextendableVariantRecord<HLAoctet> partly = extended(textAlone("a"));
+      assertOctets(extendables, factory.createHLAfixedArray(partly, extended(text("b"))).toByteArray(), "an extendable record");
+      factory.createHLAfixedArray(partly, extended(text(""))).decode(extendables);
+      assertEquals("a", ((HLAunicodeString) ((HLAvariantRecord<?>) partly.getValue()).getValue()).getValue());
+      assertOctets(
+         factory.createHLAfixedArray(factory.createHLAfixedArray(text("a"), text("b")), factory.createHLAfixedArray(number(1), number(2)))
+            .toByteArray(),
+         factory.createHLAfixedArray(factory.createHLAfixedArray(textAlone("a"), textAlone("b")),
+            factory.createHLAfixedArray(number(1), number(2))).toByteArray(), "a fixed array in a fixed array");
+   }
+
+   /** What one element knows of an alternative is not lost to another that gives none for it. */
+   @Test
+   void anAlternativeGivenAsNoneDoesNotHideTheOneThatIsKnown() {
+      HLAvariantRecord<HLAinteger32BE> numberAlone = bare().setVariant(key(NUMBER), factory.createHLAfloat64BE(1.5));
+      numberAlone.setDiscriminant(key(NUMBER));
+      HLAvariantRecord<HLAinteger32BE> other = bare().setVariant(key(NUMBER), null);
+      other.setVariant(key(TEXT), factory.createHLAunicodeString("ab"));
+      byte[] octets = factory.createHLAfixedArray(number(1.5), text("ab")).toByteArray();
+      assertOctets(octets, factory.createHLAfixedArray(numberAlone, other).toByteArray(), "the number first");
+   }
+
+   /** The boundary of an extendable record is 8, also when an alternative it does not hold cannot be used. */
+   @Test
+   void anExtendableRecordIsPlacedTheSameWhateverItsAlternativesAre() {
+      HLAextendableVariantRecord<HLAoctet> record = extended(text("a"));
+      record.setVariant(factory.createHLAoctet((byte) 2), new Triplet(1, 16));
+      DataElement first = factory.createHLAinteger64BE(1);
+      byte[] octets = record(first, extended(text("a"))).toByteArray();
+      assertOctets(octets, record(first, record).toByteArray(), "an alternative of boundary 16 that is not held");
    }
 
    private HLAvariantRecord<HLAoctet> chosen(DataElement alternative) {
@@ -345,6 +385,18 @@ class DescribedElementsTest {
       byte[] before = shrunk.toByteArray();
       assertOctets(Arrays.copyOfRange(before, 4, 24), Arrays.copyOfRange(shrunk.resize(1).toByteArray(), 4, 24),
          "the first element after the second was dropped");
+      assertOctets(NO_READING, framed(shrunk.resize(0)).toByteArray(), "once both were dropped, one after the other");
+
+      // Elements that were not of one datatype say nothing.
+      HLAvariantRecord<HLAinteger32BE> other = bare().setVariant(key(TEXT), factory.createHLAfloat64BE());
+      HLAvariableArray<HLAvariantRecord<HLAinteger32BE>> repaired =
+         factory.createHLAvariableArray(bare, textAlone("ab"), other);
+      notEncoded(repaired);
+      assertOctets(factory.createHLAvariableArray(null, textAlone("ab")).toByteArray(), repaired.resize(1).toByteArray(),
+         "without the element that did not belong there");
+      HLAvariableArray<HLAvariantRecord<HLAinteger32BE>> emptied =
+         factory.createHLAvariableArray(complete, textAlone("ab"), other);
+      assertOctets(NO_READING, framed(emptied.resize(0)).toByteArray(), "without any of them");
    }
 
    // --- Descriptions that are not of one datatype ------------------------------------------------------------
@@ -359,6 +411,25 @@ class DescribedElementsTest {
          notEncoded(factory.<DataElement>createHLAfixedArray(number, number, integer)));
       assertEquals("element 1 of an HLAfixedArray is not of the datatype of the elements before it",
          refusal(factory.<DataElement>createHLAfixedArray(integer, number), new byte[16]));
+      // Among the elements of an array, the message is of the inner one.
+      DataElement mixed = factory.<DataElement>createHLAvariableArray(null, integer, number);
+      DataElement plain = factory.<DataElement>createHLAvariableArray(null, integer);
+      String inner = "element 1 of an HLAvariableArray is not of the datatype of the elements before it";
+      assertEquals(inner, notEncoded(factory.<DataElement>createHLAfixedArray(mixed, plain)));
+      assertEquals(inner, notEncoded(factory.<DataElement>createHLAfixedArray(plain, mixed)));
+
+      // Variant records: another discriminant, another alternative of the same one, another record around them.
+      String second = "element 1 of an HLAfixedArray is not of the datatype of the elements before it";
+      HLAvariantRecord<HLAoctet> small = factory.createHLAvariantRecord(factory.createHLAoctet((byte) 1));
+      small.setVariant(factory.createHLAoctet((byte) 1), factory.createHLAoctet());
+      assertEquals(second, notEncoded(factory.<DataElement>createHLAfixedArray(textAlone(""), small)));
+      assertEquals(second, notEncoded(factory.createHLAfixedArray(textAlone(""),
+         bare().setVariant(key(TEXT), factory.createHLAfloat64BE()))));
+      assertEquals(second, notEncoded(factory.createHLAfixedArray(record(text("")), record(text(""), integer))));
+      assertEquals(second, notEncoded(factory.createHLAfixedArray(record(text(""), integer), record(text("")))));
+      assertEquals(second, notEncoded(factory.createHLAfixedArray(record(text(""), new Triplet(1)),
+         record(text(""), new Triplet(1, 8)))));
+
       // The boundary such an array gives to an element of another implementation is the largest.
       assertEquals(8, factory.<DataElement>createHLAvariableArray(null, integer, number).getOctetBoundary());
    }
@@ -394,6 +465,34 @@ class DescribedElementsTest {
          : bare().setVariant(key(NUMBER), factory.createHLAfloat64BE());
       assertEquals("the DataElementFactory of an HLAvariableArray makes element 1 of another datatype than the elements before it",
          refusal(factory.createHLAvariableArray(uneven), hex("00 00 00 02  00 00 00 01 00 00 00 00  00 00 00 02 00 00 00 00")));
+      String other = "the DataElementFactory of an HLAvariableArray makes element 1 of another datatype than the elements before it";
+      assertEquals(other, refusal(factory.<DataElement>createHLAvariableArray(
+         index -> index == 0 ? factory.createHLAinteger32BE() : factory.createHLAfloat64BE()), hex("00 00 00 02 00 00 00 01"
+            + " 00 00 00 00 00 00 00 00 00 00 00 00")));
+      // Behind a field of the largest boundary, and behind a discriminant that does not fill its own.
+      assertEquals(other, refusal(factory.createHLAvariableArray(index -> record(factory.createHLAfloat64BE(), uneven.createElement(index))),
+         Checks.join(hex("00 00 00 02 00 00 00 00"), new byte[8], hex("00 00 00 01 00 00 00 00 00 00 00 00"), new byte[40])));
+      assertEquals(other, refusal(factory.createHLAvariableArray(index -> {
+         HLAvariantRecord<Triplet> record = factory.createHLAvariantRecord(new Triplet(0));
+         return record.setVariant(new Triplet(index), index == 0 ? factory.createHLAoctet() : factory.createHLAinteger32BE());
+      }), hex("00 00 00 02 00 00 00 05 00 00 01 00 00 00 00 06")));
+   }
+
+   /** The factory first makes an element that says less than the next, which only counts where it was placed by it. */
+   @Test
+   void aFactoryMaySayMoreForALaterIndex() throws DecoderException {
+      DataElementFactory<HLAunicodeString> strings = index -> factory.createHLAunicodeString();
+      DataElementFactory<HLAvariableArray<HLAunicodeString>> arrays =
+         index -> factory.createHLAvariableArray(index == 0 ? null : strings);
+      byte[] octets = hex("00 00 00 02 00 00 00 00 00 00 00 02 00 00 00 01 00 61 00 00 00 00 00 01 00 62");
+      HLAvariableArray<HLAvariableArray<HLAunicodeString>> array = factory.createHLAvariableArray(arrays);
+      array.decode(octets);
+      assertEquals("b", array.get(1).get(1).getValue());
+
+      // An element of another implementation says its boundary, and the next one says the rest.
+      HLAvariableArray<DataElement> mixed = factory.createHLAvariableArray(index -> index == 0 ? new Triplet(0, 8) : text(""));
+      mixed.decode(hex("00 00 00 02 00 00 00 00  00 00 07 00 00 00 00 00  00 00 00 01 00 00 00 00  00 00 00 01 00 61"));
+      assertEquals("a", ((HLAunicodeString) ((HLAvariantRecord<?>) mixed.get(1)).getValue()).getValue());
    }
 
    // --- What is taken at its word ----------------------------------------------------------------------------
@@ -420,6 +519,36 @@ class DescribedElementsTest {
          hex("07 00 00 00 00 00 00 02 00 00 00 03 00 00 00 03 09"));
    }
 
+   /** It does not say so next to a record without variants, whose variants are those somebody left out. */
+   @Test
+   void enumeratorsWithoutAlternativeDoNotReplaceTheVariantsLeftOut() throws DecoderException {
+      HLAvariableArray<HLAvariantRecord<HLAinteger32BE>> array =
+         factory.createHLAvariableArray(bare, nothingAlone(), nothingAlone());
+      assertSaysWhatToDo(notEncoded(array));
+      assertSaysWhatToDo(refusal(array, hex("00 00 00 01 00 00 00 03")));
+      assertSaysWhatToDo(notEncoded(framed(array)));
+      HLAfixedArray<HLAvariableArray<HLAvariantRecord<HLAinteger32BE>>> arrays = factory.createHLAfixedArray(
+         factory.createHLAvariableArray(null, nothingAlone()), factory.createHLAvariableArray(bare));
+      assertSaysWhatToDo(notEncoded(arrays));
+
+      // Nor next to such an element: it cannot be encoded, and tells before that the array has no known place.
+      HLAfixedRecord record = framed(factory.createHLAvariableArray(null, nothingAlone(), bare()));
+      assertSaysWhatToDo(refusal(record, NO_READING));
+
+      array.addElement(number(1.5));
+      assertOctets(factory.createHLAvariableArray(complete, reading(NOTHING, "", 0), reading(NOTHING, "", 0), number(1.5)).toByteArray(),
+         array.toByteArray(), "once an element has an alternative");
+   }
+
+   /**
+    * A record given one variant, where nothing says that there are others, is encoded as if there were none:
+    * nothing in it tells the difference.
+    */
+   @Test
+   void aRecordGivenSomeOfItsVariantsIsTakenAtItsWord() {
+      check(framed(textAlone("a")), () -> framed(textAlone("")), 4, hex("07 00 00 00 00 00 00 01 00 00 00 01 00 61 09"));
+   }
+
    // --- Any datatype, any description ------------------------------------------------------------------------
 
    /**
@@ -432,7 +561,7 @@ class DescribedElementsTest {
       int[] outcome = new int[4];
       for (int seed = 1; seed <= DescribedValues.ROUNDS; seed++) {
          DescribedValues values = new DescribedValues(factory, seed);
-         DescribedValues.Type type = values.type(3);
+         DescribedValues.Type type = values.type();
          Object value = values.value(type);
          byte[] expected = DescribedValues.octets(type, value);
          String what = "seed " + seed + ", " + type;
