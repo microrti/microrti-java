@@ -20,6 +20,7 @@ use prost::Message;
 
 use crate::ambassador::{AMBASSADORS, Ambassador, Source};
 use crate::embedded::{self, EMBEDDED, is_shared, shared};
+use crate::ending;
 use crate::errors::{Outcome, ThrowNative, internal};
 use crate::link;
 use crate::waiting::Wait;
@@ -43,10 +44,12 @@ pub const METHODS: &[NativeMethod] = &[
     native!(ambassador_new_embedded(embedded: jlong) -> jlong),
     native!(ambassador_free(ambassador: jlong)),
     native!(connect(ambassador: jlong, sink: JObject, connection: jlong, configuration: jbyte[], credentials: jbyte[]) -> jbyte[]),
-    native!(disconnect(ambassador: jlong) -> jboolean),
-    native!(close(ambassador: jlong) -> jboolean),
-    native!(wait_begin(ambassador: jlong) -> jboolean),
-    native!(wait_end()),
+    native!(disconnect(ambassador: jlong, turn: jboolean) -> jboolean),
+    native!(close(ambassador: jlong, turn: jboolean) -> jboolean),
+    native!(delivering() -> jboolean),
+    native!(take_turn(ambassador: jlong) -> jboolean),
+    native!(leave_turn(ambassador: jlong)),
+    native!(has_connection(ambassador: jlong) -> jboolean),
     native!(end_connections(limit: jdouble)),
     native!(join(ambassador: jlong, federate_name: JString, federate_type: JString, federation_name: JString, modules: jbyte[]) -> jbyte[]),
     native!(resign(ambassador: jlong, action: jint)),
@@ -69,6 +72,7 @@ pub const METHODS: &[NativeMethod] = &[
     native!(mock_new() -> jlong),
     native!(mock_push_reply(ambassador: jlong, response: jbyte[])),
     native!(mock_push_exception(ambassador: jlong, name: JString, details: JString)),
+    native!(mock_push_no_reply(ambassador: jlong)),
     native!(mock_push_callback(ambassador: jlong, request: jbyte[])),
     native!(mock_lose_connection(ambassador: jlong, fault: JString)),
     native!(mock_take_requests(ambassador: jlong) -> JString),
@@ -191,25 +195,39 @@ fn disconnect<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
     ambassador: jlong,
+    turn: jboolean,
 ) -> Outcome<jboolean> {
-    Ok(AMBASSADORS.get(ambassador)?.disconnect()?)
+    Ok(AMBASSADORS.get(ambassador)?.disconnect(turn)?)
 }
 
-fn close<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<jboolean> {
-    Ok(AMBASSADORS.get(ambassador)?.close())
+fn close<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+    turn: jboolean,
+) -> Outcome<jboolean> {
+    Ok(AMBASSADORS.get(ambassador)?.close(turn))
 }
 
-fn wait_begin<'local>(
+fn delivering<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<jboolean> {
+    Ok(ending::delivering())
+}
+
+fn take_turn<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<jboolean> {
+    Ok(AMBASSADORS.get(ambassador)?.take_turn())
+}
+
+fn leave_turn<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<()> {
+    AMBASSADORS.get(ambassador)?.leave_turn();
+    Ok(())
+}
+
+fn has_connection<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
     ambassador: jlong,
 ) -> Outcome<jboolean> {
-    Ok(AMBASSADORS.get(ambassador)?.wait_begin())
-}
-
-fn wait_end<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<()> {
-    Wait::end();
-    Ok(())
+    Ok(AMBASSADORS.get(ambassador)?.has_connection())
 }
 
 fn end_connections<'local>(_env: &mut Env<'local>, _class: JClass<'local>, limit: jdouble) -> Outcome<()> {
@@ -468,6 +486,15 @@ fn mock_push_exception<'local>(
     let name = text(env, &name, "the exception name")?;
     let details = text(env, &details, "the details")?;
     ambassador.mock()?.push_exception(&name, &details);
+    Ok(())
+}
+
+fn mock_push_no_reply<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<()> {
+    AMBASSADORS.get(ambassador)?.mock()?.push_no_reply();
     Ok(())
 }
 

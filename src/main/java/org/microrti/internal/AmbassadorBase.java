@@ -141,10 +141,11 @@ abstract class AmbassadorBase implements AutoCloseable {
    final long handle;
 
    /**
-    * Serializes Connect, Disconnect and {@link #close} invoked outside callbacks. Taken by {@link #takeTurn}
-    * only: who holds it may be waiting for a callback.
+    * Held outside any callback by who asks for the turn or has it ({@link #takeTurn}). A virtual thread that waits
+    * inside the native library keeps the thread that carries it, which the one that has the turn may need to go
+    * on: here it does not, and one of them at most waits there.
     */
-   private final ReentrantLock lifecycle = new ReentrantLock();
+   private final ReentrantLock outside = new ReentrantLock();
 
    /** The connections whose callbacks may still arrive, by number. */
    private final ConcurrentHashMap<Long, Connection> connections = new ConcurrentHashMap<>();
@@ -192,6 +193,7 @@ abstract class AmbassadorBase implements AutoCloseable {
       /** Keeps two connections given the same federate ambassador from calling it at once (12.8). */
       final FederateGate gate;
       final boolean immediate;
+      /** What Close and Disconnect wait for: the thread of the HLA_IMMEDIATE model. */
       volatile Thread thread;
       /** Guarded by this object: a Disconnect is in progress; the connection is over. */
       boolean paused;
@@ -727,7 +729,7 @@ abstract class AmbassadorBase implements AutoCloseable {
       if (!takeTurn()) {
          FederateGate.stepIn(gate);
          // As in the native library: a connected ambassador refuses, whoever waits for whom (4.2.5).
-         if (isConnected()) {
+         if (hasConnection()) {
             throw new AlreadyConnected("this RTI ambassador is already connected");
          }
          throw new RTIinternalError(
@@ -795,7 +797,7 @@ abstract class AmbassadorBase implements AutoCloseable {
             throw malformed(e);
          }
       } finally {
-         lifecycle.unlock();
+         leaveTurn(true);
          FederateGate.stepIn(gate);
       }
    }
@@ -815,7 +817,7 @@ abstract class AmbassadorBase implements AutoCloseable {
          pause(connection, true);
          boolean over;
          try {
-            over = Native.disconnect(handle);
+            over = Native.disconnect(handle, turn);
          } catch (NativeException e) {
             pause(connection, false);
             RTIexception exception = Exceptions.create(e.name(), e.details());
@@ -832,34 +834,56 @@ abstract class AmbassadorBase implements AutoCloseable {
             }
          }
       } finally {
-         if (turn) {
-            lifecycle.unlock();
-         }
+         leaveTurn(turn);
          FederateGate.stepIn(gate);
       }
    }
 
    /**
-    * Waits for the end of a Connect, a Disconnect or a Close of another thread. That thread may itself wait for
-    * a callback in progress of this ambassador, so this counts as such a wait.
+    * Waits for the end of a Connect, a Disconnect or a Close of another thread, which one of them at a time does
+    * outside the callbacks. The native library keeps the turn: it knows what that thread waits for.
     *
-    * @return false, without the turn, when that callback waits for the calling thread, directly or through
-    *         others
+    * @return false, without the turn, when that thread waits for a callback that waits for the calling one,
+    *         directly or through others
     */
    private boolean takeTurn() {
-      if (lifecycle.tryLock()) {
-         return true;
+      // Nobody waits for a thread that delivers no callback and has no turn yet: no circle to look for. One that
+      // delivers a callback keeps its carrier anyway, and waits where the circle is seen.
+      if (!Native.delivering()) {
+         outside.lock();
       }
+      boolean taken = false;
       try {
-         if (!Native.waitBegin(handle)) {
-            return false;
+         taken = Native.takeTurn(handle);
+         return taken;
+      } finally {
+         if (!taken) {
+            leaveOutside();
          }
+         Reference.reachabilityFence(this);
+      }
+   }
+
+   private void leaveTurn(boolean taken) {
+      if (taken) {
          try {
-            lifecycle.lock();
+            Native.leaveTurn(handle);
          } finally {
-            Native.waitEnd();
+            leaveOutside();
+            Reference.reachabilityFence(this);
          }
-         return true;
+      }
+   }
+
+   private void leaveOutside() {
+      if (outside.isHeldByCurrentThread()) {
+         outside.unlock();
+      }
+   }
+
+   private boolean hasConnection() {
+      try {
+         return Native.hasConnection(handle);
       } finally {
          Reference.reachabilityFence(this);
       }
@@ -885,7 +909,7 @@ abstract class AmbassadorBase implements AutoCloseable {
    public final void close() {
       if (inCallback()) {
          Connection connection = deliveringConnection;
-         closeNative();
+         closeNative(false);
          if (connection != null) {
             end(connection);
          }
@@ -896,7 +920,7 @@ abstract class AmbassadorBase implements AutoCloseable {
       try {
          Connection connection = current.get();
          pause(connection, true);
-         boolean over = closeNative();
+         boolean over = closeNative(turn);
          if (connection != null) {
             end(connection);
             if (turn && over) {
@@ -904,17 +928,15 @@ abstract class AmbassadorBase implements AutoCloseable {
             }
          }
       } finally {
-         if (turn) {
-            lifecycle.unlock();
-         }
+         leaveTurn(turn);
          FederateGate.stepIn(gate);
       }
    }
 
    /** Returns whether no callback of the connection is in progress any more. */
-   private boolean closeNative() {
+   private boolean closeNative(boolean turn) {
       try {
-         return Native.close(handle);
+         return Native.close(handle, turn);
       } catch (NativeException e) {
          LOG.log(System.Logger.Level.DEBUG, "could not close an RTI ambassador", e);
          return false;
@@ -1229,15 +1251,28 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    /** Ends a connection whose thread stopped; closes it in the native library unless it has ended already. */
    private void stopped(Connection connection) {
-      boolean ended;
+      // Who ends the connection from here on has the turn, which this thread is about to wait for: it does not
+      // wait for this thread.
+      connection.thread = null;
+      if (hasEnded(connection)) {
+         return;
+      }
+      boolean turn = takeTurn();
+      try {
+         if (!hasEnded(connection)) {
+            // Neither Close, Disconnect nor Connection Lost ended it meanwhile: it is the native connection.
+            closeNative(turn);
+            end(connection);
+         }
+      } finally {
+         leaveTurn(turn);
+      }
+   }
+
+   private static boolean hasEnded(Connection connection) {
       synchronized (connection) {
-         ended = connection.ended;
+         return connection.ended;
       }
-      if (!ended) {
-         // Neither Close, Disconnect nor Connection Lost ended it meanwhile: it is the native connection.
-         closeNative();
-      }
-      end(connection);
    }
 
    /**

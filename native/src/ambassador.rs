@@ -3,7 +3,7 @@
 //! The ambassador of the client keeps everything that has state. The services the Java side encodes
 //! itself go through it as raw calls, and the callbacks reach the Java side as the messages the RTI sent.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak as WeakArc};
 use std::time::Duration;
 
@@ -23,10 +23,10 @@ use microrti_client::{
 use prost::Message;
 
 use crate::embedded::{SHARED_SCHEME, is_embedded, reach_shared};
-use crate::ending::process_is_ending;
+use crate::ending::{delivering, process_is_ending};
 use crate::link::NetworkLink;
 use crate::registry::Registry;
-use crate::waiting::{Connection, Orders, Wait};
+use crate::waiting::{Awaited, Callbacks, Connection, Turn, Wait};
 
 /// The RTI ambassadors the Java side holds.
 pub static AMBASSADORS: Registry<Ambassador> = Registry::new("RTI ambassador");
@@ -107,6 +107,7 @@ fn scheme(address: &str) -> Option<String> {
 /// connection is told when the receiver is gone.
 struct Receiver<F> {
     deliver: F,
+    callbacks: Arc<Callbacks>,
     end: SetWhenDropped,
 }
 
@@ -123,31 +124,33 @@ impl<F: Fn(&[u8], Option<&str>) -> Option<String>> Receiver<F> {
     /// for the callback in progress, unless it is that callback.
     fn deliver(&self, rti: Option<RtiAmbassador>, request: &CallbackRequest) -> Option<String> {
         let time = rti.as_ref().and_then(RtiAmbassador::callback_time_implementation_name);
-        let obey = |orders: Orders| {
-            if let Some(rti) = rti {
-                if orders.close {
-                    rti.close();
-                } else if orders.disable {
-                    // Who gave the order knows already whether it can be done.
-                    let _ = rti.disable_callbacks();
-                }
-            }
+        let disable = || {
+            // Who gave the order knows already whether it can be done.
+            let _ = rti.as_ref().map(RtiAmbassador::disable_callbacks);
         };
-        self.end.0.deliver(|| (self.deliver)(&request.encode_to_vec(), time.as_deref()), obey).flatten()
+        let close = || {
+            let _ = self.callbacks.open(|| rti.as_ref().map(RtiAmbassador::close));
+        };
+        let callback = || (self.deliver)(&request.encode_to_vec(), time.as_deref());
+        self.callbacks.deliver(&self.end.0, callback, disable, close).flatten()
     }
 }
 
 /// An RTI ambassador as the Java side sees it.
 ///
 /// What waits for the callback in progress goes through [`Wait`]. When that would close a circle, the
-/// callback in progress gets [`Orders`] in place of the wait. The Java side lets one Connect, Disconnect or
-/// Close in at a time, and announces its wait for that as well (`Native.waitBegin`).
+/// callback in progress gets an order in place of the wait. The Java side lets one Connect, Disconnect or
+/// Close in at a time ([`Ambassador::take_turn`]), and says with each whether it has the turn: not in a circle.
 pub struct Ambassador {
     rti: RtiAmbassador,
     mock: Option<Arc<MockLink>>,
     opened: Arc<Opened>,
     /// The connections made so far and the one of a Connect in progress, without those that are over.
     connections: Mutex<Vec<Arc<Connection>>>,
+    /// How many connections were begun.
+    begun: AtomicU64,
+    callbacks: Arc<Callbacks>,
+    turn: Arc<Turn>,
 }
 
 impl Ambassador {
@@ -163,6 +166,9 @@ impl Ambassador {
             mock,
             opened,
             connections: Mutex::default(),
+            begun: AtomicU64::new(0),
+            callbacks: Arc::default(),
+            turn: Arc::default(),
         }
     }
 
@@ -171,10 +177,29 @@ impl Ambassador {
         self.mock.as_deref().ok_or_else(|| RtiError::internal("this RTI ambassador has no scripted link"))
     }
 
-    /// Connect (4.2). The callbacks of the connection go to the Java object `sink`, held weakly: its
-    /// method `deliver(long, byte[], String)` receives `connection`, each callback request, as the RTI sent
-    /// it, and the name of the logical time implementation its times are in (null before the first Join of
-    /// the connection), which the client fixes for each callback: the one of the Join the callback belongs
+    /// Waits until the calling thread is the only one inside Connect, Disconnect or Close, until
+    /// [`Ambassador::leave_turn`]; false when who has the turn waits for a callback that waits for the calling
+    /// thread, directly or through others.
+    pub fn take_turn(&self) -> bool {
+        self.turn.take()
+    }
+
+    /// The end of [`Ambassador::take_turn`], on any thread.
+    pub fn leave_turn(&self) {
+        self.turn.leave();
+    }
+
+    /// Whether there is a connection for Connect to refuse, a lost one that nobody has noticed yet included.
+    /// Unlike [`Ambassador::state`], to ask takes no note of a loss: a Connect that succeeds after that would do
+    /// away with its Connection Lost.
+    pub fn has_connection(&self) -> bool {
+        self.rti.callback_model().is_some()
+    }
+
+    /// Connect (4.2), by who has the turn. The callbacks of the connection go to the Java object `sink`, held
+    /// weakly: its method `deliver(long, byte[], String)` receives `connection`, each callback request, as the
+    /// RTI sent it, and the name of the logical time implementation its times are in (null before the first Join
+    /// of the connection), which the client fixes for each callback: the one of the Join the callback belongs
     /// to, also while a Join is returning and after a resignation.
     ///
     /// The client is always connected in the EVOKED callback model: callbacks are delivered inside
@@ -205,14 +230,27 @@ impl Ambassador {
             // For the client to refuse (12.8).
             return self.rti.connect_raw(|_| Ok(()), CallbackModel::Evoked, configuration, credentials);
         }
+        // A connected ambassador refuses at once (4.2.5): there is nothing to wait for.
+        if self.has_connection() {
+            let message = "this RTI ambassador is already connected";
+            return Err(RtiError::new(ExceptionKind::AlreadyConnected, message));
+        }
         // For the callback in progress of a connection that was lost. Those of the new one may begin before
         // Connect has returned: nobody waits for them here.
-        let _wait = Wait::begin(self.connections()).ok_or_else(|| self.circle())?;
-        let connection = Arc::<Connection>::default();
+        let number = self.begun.fetch_add(1, Ordering::SeqCst) + 1;
+        let earlier = Awaited::Earlier(Arc::clone(&self.callbacks), number);
+        let _wait = Wait::begin(earlier, Some(&self.turn)).ok_or_else(|| {
+            RtiError::internal("the callback in progress of the last connection waits for this Connect")
+        })?;
+        let connection = Arc::new(Connection::new(number));
         self.connections.lock().unwrap_or_else(PoisonError::into_inner).push(Arc::clone(&connection));
         let rti = self.rti.downgrade();
         let opened = Arc::clone(&self.opened);
-        let receiver = Receiver { deliver, end: SetWhenDropped(Arc::clone(&connection)) };
+        let receiver = Receiver {
+            deliver,
+            callbacks: Arc::clone(&self.callbacks),
+            end: SetWhenDropped(Arc::clone(&connection)),
+        };
         let federate = move |request: CallbackRequest| {
             if process_is_ending() && opened.network.load(Ordering::SeqCst) {
                 return Ok(());
@@ -222,62 +260,64 @@ impl Ambassador {
                 Some(failure) => Err(FederateInternalError::new(failure)),
             }
         };
-        let result = self.rti.connect_raw(federate, CallbackModel::Evoked, configuration, credentials)?;
+        let connect = || self.rti.connect_raw(federate, CallbackModel::Evoked, configuration, credentials);
+        let result = self.callbacks.open(connect)?;
         connection.made.store(true, Ordering::SeqCst);
         Ok(result)
     }
 
-    /// Why a Connect that would close a circle fails. A connected ambassador refuses, whoever waits for whom
-    /// (4.2.5). Asked only in a circle: to ask takes note of a loss, and a Connect that goes on after that
-    /// would do away with its Connection Lost.
-    fn circle(&self) -> RtiError {
-        if self.rti.is_connected() {
-            RtiError::new(ExceptionKind::AlreadyConnected, "this RTI ambassador is already connected")
-        } else {
-            RtiError::internal("the callback in progress of the last connection waits for this one")
-        }
-    }
-
     /// Disconnect (4.3). Returns what [`Ambassador::close`] does.
-    pub fn disconnect(&self) -> RtiResult<bool> {
+    pub fn disconnect(&self, turn: bool) -> RtiResult<bool> {
         if self.within_callback() {
             // For the client to refuse (12.8).
             return self.rti.disconnect().map(|()| false);
         }
         self.ask_to_disconnect()?;
-        Ok(self.close())
+        Ok(self.close(turn))
     }
 
-    /// Ends the connection without Disconnect, whatever the state of the federate. Returns whether the
-    /// callbacks are over: not when a callback of this ambassador calls, or one the callback in progress
-    /// waits for. The callback in progress then has the rest done when it returns.
-    pub fn close(&self) -> bool {
+    /// Ends the connection without Disconnect, whatever the state of the federate. `turn`: the caller has it.
+    /// Returns whether the callbacks are over: not when a callback of this ambassador calls, or one the
+    /// callback in progress waits for. The callback in progress then has the rest done when it returns.
+    pub fn close(&self, turn: bool) -> bool {
         if self.within_callback() {
-            self.rti.close();
+            self.callbacks.open(|| self.rti.close());
             return false;
         }
+        if turn && self.finish() {
+            return true;
+        }
+        // In a circle.
         loop {
-            if self.finish() {
-                return true;
-            }
             if self.leave() {
                 return false;
             }
+            // The callback that was in the circle has returned.
+            if turn {
+                if self.finish() {
+                    return true;
+                }
+            } else if self.turn.take() {
+                let over = self.finish();
+                self.turn.leave();
+                if over {
+                    return true;
+                }
+            }
         }
     }
 
-    /// Begins to wait for the callback in progress on behalf of the Java side, until [`Wait::end`]; returns
-    /// false when that would close a circle.
-    pub fn wait_begin(&self) -> bool {
-        Wait::begin(self.connections()).map(Wait::keep).is_some()
-    }
-
     /// Ends the connection and waits for its receiver to go; returns false when that would close a circle, with
-    /// no more than the callbacks stopped.
+    /// no more than the callbacks stopped. No connection is made meanwhile: the caller has the turn.
     fn finish(&self) -> bool {
-        let connections = self.mute();
-        let Some(_wait) = Wait::begin(connections.clone()) else { return false };
-        self.rti.close();
+        let (connections, callback) = self.mute();
+        // The last one: no other can begin.
+        let awaited = callback.map(|number| Awaited::Callback(Arc::clone(&self.callbacks), number));
+        let _wait = match awaited.map(|awaited| Wait::begin(awaited, Some(&self.turn))) {
+            Some(None) => return false,
+            wait => wait,
+        };
+        self.callbacks.open(|| self.rti.close());
         // The client lets go of the receiver, but the thread that was delivering the last callback may be
         // the one that drops it, a moment after the client tells that the connection has ended.
         for connection in connections.iter().filter(|connection| connection.made.load(Ordering::SeqCst)) {
@@ -289,8 +329,8 @@ impl Ambassador {
     /// Ends the connection now and leaves the rest to the callback in progress; returns false when there is
     /// none any more, with no more than the callbacks stopped.
     fn leave(&self) -> bool {
-        let connections = self.mute();
-        let left = connections.iter().any(|connection| connection.order(|orders| orders.close = true));
+        self.mute();
+        let left = self.callbacks.order_close();
         if left {
             if let Some(link) = self.opened.link() {
                 link.close();
@@ -301,12 +341,13 @@ impl Ambassador {
         left
     }
 
-    /// Stops the callbacks of the connections, which are about to end, and returns them. First of all: once a
-    /// [`Wait`] has begun, the callback in progress may see a circle, return, and make room for another.
-    fn mute(&self) -> Vec<Arc<Connection>> {
+    /// Stops the callbacks of the connections, which are about to end. Returns the connections, and the number
+    /// of the callback in progress. First of all: once a [`Wait`] has begun, the callback in progress may see
+    /// a circle, return, and make room for another.
+    fn mute(&self) -> (Vec<Arc<Connection>>, Option<u64>) {
         let connections = self.connections();
-        connections.iter().for_each(|connection| connection.mute());
-        connections
+        let callback = self.callbacks.mute(&connections);
+        (connections, callback)
     }
 
     /// The exchange of Disconnect. A connection that is gone needs none.
@@ -325,7 +366,7 @@ impl Ambassador {
     }
 
     /// The connections whose receiver is still there, the one of a Connect in progress too.
-    pub fn connections(&self) -> Vec<Arc<Connection>> {
+    fn connections(&self) -> Vec<Arc<Connection>> {
         let mut connections = self.connections.lock().unwrap_or_else(PoisonError::into_inner);
         connections.retain(|connection| !connection.over.is_over());
         connections.clone()
@@ -356,7 +397,7 @@ impl Ambassador {
             // For the client to refuse (12.8).
             None
         } else {
-            match Wait::begin(self.connections()) {
+            match Wait::begin(self.callbacks.evoked(), None) {
                 None => return Ok(false),
                 wait => wait,
             }
@@ -369,33 +410,32 @@ impl Ambassador {
 
     /// Enable Callbacks (10.59).
     pub fn enable_callbacks(&self) -> RtiResult<()> {
-        self.rti.enable_callbacks()?;
-        self.order(|orders| orders.disable = false);
-        Ok(())
+        self.callbacks.enable(|| self.rti.enable_callbacks())
     }
 
     /// Disable Callbacks (10.60). Waits for the callback in progress on another thread, unless that one
     /// waits for the calling one: it then disables the callbacks itself, before another can begin.
     pub fn disable_callbacks(&self) -> RtiResult<()> {
-        if self.within_callback() {
+        if self.within_callback() || !delivering() {
             return self.rti.disable_callbacks();
         }
         loop {
-            if let Some(_wait) = Wait::begin(self.connections()) {
-                return self.rti.disable_callbacks();
-            }
-            // Refused during a save or a restore like Disable Callbacks, but without waiting. No callback
-            // can begin before the one in progress has returned, enabled or not.
-            self.rti.enable_callbacks()?;
-            if self.order(|orders| orders.disable = true) {
+            let awaited = self.callbacks.disabled();
+            // The callback in progress does it in every case: the end of the wait is then seen here, not in the
+            // client. Refused during a save or a restore like Disable Callbacks, but without waiting. No
+            // callback can begin before the one in progress has returned, enabled or not.
+            if let Some(callback) = self.callbacks.order_disable(|| self.rti.enable_callbacks())? {
+                let awaited = Awaited::Callback(Arc::clone(&self.callbacks), callback);
+                if let Some(_wait) = Wait::begin(awaited, None) {
+                    self.callbacks.wait(callback);
+                }
                 return Ok(());
             }
+            // The client waits only for a callback that begins right now.
+            if let Some(_wait) = Wait::begin(awaited, None) {
+                return self.rti.disable_callbacks();
+            }
         }
-    }
-
-    /// Changes the orders of the callback in progress; returns false when there is none.
-    fn order(&self, change: impl Fn(&mut Orders)) -> bool {
-        self.connections().iter().any(|connection| connection.order(&change))
     }
 
     /// 0 when not connected, 1 when connected, 2 when joined to a federation execution. Also notices a

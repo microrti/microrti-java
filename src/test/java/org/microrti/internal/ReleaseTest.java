@@ -170,8 +170,8 @@ class ReleaseTest {
       assertEquals(released, refusal(() -> Native.state(handle)));
       assertEquals(released, refusal(() -> Native.evokeCallback(handle, 0.0)));
       assertEquals(released, refusal(() -> Native.connect(handle, new Object(), 1, null, null)));
-      assertEquals(released, refusal(() -> Native.disconnect(handle)));
-      assertEquals(released, refusal(() -> Native.close(handle)));
+      assertEquals(released, refusal(() -> Native.disconnect(handle, false)));
+      assertEquals(released, refusal(() -> Native.close(handle, false)));
       for (long unknown : new long[] {0, -1, Long.MIN_VALUE, Long.MAX_VALUE}) {
          assertTrue(refusal(() -> Native.state(unknown)).contains("does not exist"), "" + unknown);
          assertTrue(refusal(() -> Native.ambassadorNewEmbedded(unknown)).contains("embedded RTI"), "" + unknown);

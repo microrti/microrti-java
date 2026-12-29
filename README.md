@@ -195,7 +195,9 @@ the known deviations and the inconsistencies of the Java API noticed on the way 
 * Disconnect, `close()` and Disable Callbacks return once the callback in progress on another thread has
   returned. When that callback waits for the caller, directly or through others (two callbacks that close
   each other's ambassador), they return while it is still in progress; no other callback follows it. In such
-  a circle an Evoke service returns `false` at once, and Connect fails with `RTIinternalError`.
+  a circle an Evoke service returns `false` at once, and Connect fails with `RTIinternalError`. A circle
+  through a callback that began after the call that waits for it, as when an ambassador has connected again
+  meanwhile, is only taken for one after half a second.
 * A service waits for the answer of the RTI without a time limit of its own.
 * One decoded value has at most 65 536 array elements that take no octets, such as records without fields;
   an array made without a factory and without an element has the octet boundary of

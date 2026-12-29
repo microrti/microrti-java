@@ -60,9 +60,12 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   `RtiAmbassador::join_raw`, which accepts any implementation: Java finds the factory, or resigns. Whether a
   thread is delivering a callback is the Rust client's to say (`Native.withinCallback`).
 * **Nothing waits for a callback out of sight.** Whatever waits for the callback in progress of an ambassador,
-  or for a thread that does, is a `Wait` of `native/src/waiting.rs` (from Java `Native.waitBegin`, as
-  `takeTurn` does), which is refused when it would close a circle. The shutdown hook waits for no callback:
+  or for the turn of a thread that does (`AmbassadorBase.takeTurn`), is a `Wait` of `native/src/waiting.rs`,
+  which is refused when it would close a circle. A `Wait` names what it waits for and says nothing when it does
+  not wait: a circle that is none makes a `close()` return too early. The shutdown hook waits for no callback:
   one of them may be what stops the virtual machine.
+* **A virtual thread that waits in the native library keeps its carrier.** What it waits for must not need
+  one: threads outside any callback wait for the turn in Java, all but one.
 * **The native library holds no strong reference to a Java object.** The receiver of the callbacks is a
   weak reference: an ambassador nobody can reach is released by its `Cleaner`.
 * **The conformance page follows the code.** `docs/CONFORMANCE.md` gives each choice made where the

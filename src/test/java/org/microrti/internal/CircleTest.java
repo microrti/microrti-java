@@ -9,20 +9,26 @@ import hla.rti1516_2025.CallbackModel;
 import hla.rti1516_2025.FederationExecutionInformationSet;
 import hla.rti1516_2025.NullFederateAmbassador;
 import hla.rti1516_2025.exceptions.AlreadyConnected;
+import hla.rti1516_2025.exceptions.FederateIsExecutionMember;
 import hla.rti1516_2025.exceptions.RTIinternalError;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledForJreRange;
+import org.junit.jupiter.api.condition.JRE;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.microrti.EmbeddedRti;
 import org.microrti.MicroRtiAmbassador;
 import org.microrti.testing.Federate;
@@ -150,13 +156,13 @@ class CircleTest {
    }
 
    /**
-    * Waits until one callback in progress waits for another one: until it is known to, not only about to. Asks
-    * from outside, because a second wait would change what the first one finds.
+    * Waits until so many threads wait for another one, each inside a callback or with a turn: until they are
+    * known to, not only about to. Asks from outside, because one more wait would change what the others find.
     */
-   private static void awaitOneWait() throws InterruptedException {
+   private static void awaitWaits(int number) throws InterruptedException {
       long deadline = System.nanoTime() + Federate.WAIT_MILLIS * 1_000_000;
-      while (Native.waits() != 1) {
-         assertTrue(System.nanoTime() < deadline, "the other callback does not wait for this one");
+      while (Native.waits() != number) {
+         assertTrue(System.nanoTime() < deadline, () -> Native.waits() + " waits in place of " + number);
          Thread.sleep(2);
       }
    }
@@ -249,14 +255,16 @@ class CircleTest {
          first.action = () -> {
             assertTrue(ending.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
             if (last == Last.THE_OTHER_CALLBACK) {
-               awaitOneWait();
+               // The thread outside waits already.
+               awaitWaits(2);
             }
             second.rti.disconnect();
          };
          second.action = () -> {
             assertTrue(ending.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
             if (last == Last.THE_CALLBACK_THAT_IS_ENDED) {
-               awaitOneWait();
+               // The thread outside waits already.
+               awaitWaits(2);
             }
             first.rti.close();
          };
@@ -295,7 +303,7 @@ class CircleTest {
          first.action = () -> {
             assertTrue(second.entered.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
             // The callback of the second connection ends the first one: it waits for this callback.
-            awaitOneWait();
+            awaitWaits(1);
             assertThrows(AlreadyConnected.class,
                () -> second.rti.connect(new NullFederateAmbassador(), CallbackModel.HLA_EVOKED));
             ending.countDown();
@@ -316,8 +324,8 @@ class CircleTest {
          CountDownLatch closing = new CountDownLatch(1);
          third.action = () -> {
             assertTrue(closing.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
-            awaitOneWait();
-            // The thread outside ends the connection first, then waits for its callback.
+            // The thread outside, which ends the connection first, and the fourth callback.
+            awaitWaits(2);
             awaitNotConnected(fourth.rti);
             assertThrows(RTIinternalError.class,
                () -> fourth.rti.connect(new NullFederateAmbassador(), CallbackModel.HLA_EVOKED));
@@ -342,5 +350,415 @@ class CircleTest {
          fourth.rti.connect(new NullFederateAmbassador(), CallbackModel.HLA_EVOKED);
          fourth.rti.disconnect();
       }
+   }
+
+   /** What a callback in progress does, and what is known of it from outside. */
+   private static final class Scripted extends NullFederateAmbassador {
+      final AtomicInteger begun = new AtomicInteger();
+      final AtomicInteger inProgress = new AtomicInteger();
+      final CountDownLatch entered = new CountDownLatch(1);
+      final List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      volatile Action action = () -> {
+      };
+
+      @Override
+      public void federationSaved() {
+         act();
+      }
+
+      @Override
+      public void reportFederationExecutions(FederationExecutionInformationSet report) {
+         act();
+      }
+
+      private void act() {
+         inProgress.incrementAndGet();
+         begun.incrementAndGet();
+         entered.countDown();
+         try {
+            action.run();
+         } catch (Throwable e) {
+            failures.add(e);
+         } finally {
+            inProgress.decrementAndGet();
+         }
+      }
+   }
+
+   private interface Condition {
+      boolean holds() throws Exception;
+   }
+
+   private static void await(Condition condition, String what) throws Exception {
+      long deadline = System.nanoTime() + Federate.WAIT_MILLIS * 1_000_000;
+      for (int turns = 0; !condition.holds(); turns++) {
+         assertTrue(System.nanoTime() < deadline, what);
+         if (turns > 1000) {
+            Thread.sleep(1);
+         }
+      }
+   }
+
+   /** Long enough for a thread that does not wait to go on. */
+   private static void grace() throws InterruptedException {
+      Thread.sleep(50);
+   }
+
+   private static void spin(long nanoseconds) {
+      long end = System.nanoTime() + nanoseconds;
+      while (System.nanoTime() < end) {
+         Thread.onSpinWait();
+      }
+   }
+
+   private enum Refused {
+      EVOKE_IN_THE_IMMEDIATE_MODEL, CONNECT_WHEN_CONNECTED, DISCONNECT_WHEN_JOINED;
+
+      void run(MockRti other) throws Exception {
+         switch (this) {
+            case EVOKE_IN_THE_IMMEDIATE_MODEL:
+               assertFalse(other.rti.evokeCallback(0));
+               assertFalse(other.rti.evokeMultipleCallbacks(0, 0));
+               break;
+            case CONNECT_WHEN_CONNECTED:
+               assertThrows(AlreadyConnected.class,
+                  () -> other.rti.connect(new NullFederateAmbassador(), CallbackModel.HLA_IMMEDIATE));
+               break;
+            default:
+               other.pushException("FederateIsExecutionMember", "joined");
+               assertThrows(FederateIsExecutionMember.class, other.rti::disconnect);
+         }
+      }
+   }
+
+   /**
+    * The callback of the first federate invokes again and again an operation of the second one that waits for no
+    * callback, and the callback of the second one closes the first ambassador: it waits for that callback.
+    */
+   @ParameterizedTest
+   @EnumSource(Refused.class)
+   void anOperationThatWaitsForNoCallbackClosesNoCircle(Refused operation) throws Exception {
+      int early = 0;
+      for (int round = 0; round < 60; round++) {
+         MockRti first = new MockRti();
+         MockRti second = new MockRti();
+         Scripted polling = new Scripted();
+         Scripted closing = new Scripted();
+         AtomicInteger seen = new AtomicInteger();
+         CountDownLatch closed = new CountDownLatch(1);
+         int delay = 500 + 40 * round;
+         polling.action = () -> {
+            long end = System.nanoTime() + 5_000_000;
+            while (System.nanoTime() < end) {
+               operation.run(second);
+            }
+         };
+         closing.action = () -> {
+            polling.entered.await();
+            spin(delay * 1_000L);
+            first.rti.close();
+            seen.set(polling.inProgress.get());
+            closed.countDown();
+         };
+         first.connect(polling, CallbackModel.HLA_IMMEDIATE);
+         second.connect(closing, CallbackModel.HLA_IMMEDIATE);
+         second.pushCallback("FederationSaved", new byte[0]);
+         assertTrue(closing.entered.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
+         first.pushCallback("FederationSaved", new byte[0]);
+         assertTrue(closed.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS), "a close without a circle");
+         await(() -> polling.inProgress.get() == 0, "the callback that polls");
+         assertEquals(Collections.emptyList(), polling.failures);
+         assertEquals(Collections.emptyList(), closing.failures);
+         early += seen.get();
+         second.rti.close();
+      }
+      assertEquals(0, early, "closes that returned with the callback of their ambassador in progress");
+   }
+
+   /**
+    * A thread has begun to disconnect the second federate, and waits for the RTI. The callback of the first one
+    * waits for its turn to close the second one too, and the callback of the second one for that of the first. No
+    * circle yet: it is closed when the thread waits for the callback of the second federate, and nobody in it waits
+    * for the thread but for its turn. That thread waits, also when it is inside a callback itself.
+    */
+   @ParameterizedTest
+   @ValueSource(booleans = {false, true})
+   void whoHasTheTurnWaitsAndTheCallbackThatWaitsForThisTurnDoesNot(boolean withinCallback) throws Exception {
+      MockRti first = new MockRti();
+      MockRti second = new MockRti();
+      MockRti third = new MockRti();
+      Scripted takesTurn = new Scripted();
+      Scripted ended = new Scripted();
+      Scripted ending = new Scripted();
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      CountDownLatch disconnected = new CountDownLatch(1);
+      CountDownLatch gaveUp = new CountDownLatch(1);
+      AtomicInteger waited = new AtomicInteger();
+      takesTurn.action = () -> {
+         second.rti.close();
+         gaveUp.countDown();
+      };
+      ended.action = () -> {
+         assertTrue(takesTurn.entered.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
+         grace();
+         first.rti.close();
+         grace();
+         waited.set(disconnected.getCount() == 1 ? 1 : 0);
+      };
+      Action disconnect = () -> {
+         second.rti.disconnect();
+         disconnected.countDown();
+      };
+      ending.action = disconnect;
+      first.connect(takesTurn, CallbackModel.HLA_IMMEDIATE);
+      second.connect(ended, CallbackModel.HLA_IMMEDIATE);
+      third.connect(ending, CallbackModel.HLA_IMMEDIATE);
+      second.pushCallback("FederationSaved", new byte[0]);
+      assertTrue(ended.entered.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
+      Native.mockPushNoReply(second.rti.handle);
+      if (withinCallback) {
+         third.pushCallback("FederationSaved", new byte[0]);
+      } else {
+         start(disconnect, failures);
+      }
+      await(() -> !second.takeRequests().isEmpty(), "the Disconnect does not reach the RTI");
+      first.pushCallback("FederationSaved", new byte[0]);
+      assertTrue(takesTurn.entered.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS));
+      grace();
+      grace();
+      assertEquals(1, gaveUp.getCount());
+      assertEquals(1, disconnected.getCount());
+      second.loseConnection("the RTI vanished");
+      assertTrue(gaveUp.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS), "the callback that waits for the turn");
+      assertTrue(disconnected.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS), "the thread that has the turn");
+      await(() -> ended.inProgress.get() == 0, "the callback of the connection that is ended");
+      assertEquals(1, waited.get(), "Disconnect returned with the callback in progress");
+      for (Scripted federate : List.of(takesTurn, ended, ending)) {
+         assertEquals(Collections.emptyList(), federate.failures);
+      }
+      assertEquals(Collections.emptyList(), failures);
+      third.rti.close();
+   }
+
+   /** The operations that wait for a callback in progress, with who delivers the callbacks of the other federate. */
+   private static Stream<Arguments> endsAndModels() {
+      return Stream.of(Operation.DISCONNECT, Operation.CLOSE, Operation.DISABLE_CALLBACKS)
+         .flatMap(operation -> Stream.of(CallbackModel.values()).map(model -> Arguments.of(operation, model)));
+   }
+
+   /**
+    * The callback of the first federate connects the second one, or closes it while another thread waits to connect
+    * it again. The callback of that new connection ends the first federate's: it waits for the callback of the
+    * first federate, which waits for no callback of the second one any more.
+    */
+   @ParameterizedTest
+   @MethodSource("endsAndModels")
+   void anAmbassadorDoneWithItsLastConnectionClosesNoCircle(Operation operation, CallbackModel model)
+      throws Exception {
+      for (boolean connected : new boolean[] {false, true}) {
+         EmbeddedRti embedded = new EmbeddedRti();
+         MockRti first = new MockRti();
+         MockRti scripted = new MockRti();
+         MicroRtiAmbassador second = connected ? embedded.ambassador() : scripted.rti;
+         Scripted calling = new Scripted();
+         Scripted next = new Scripted();
+         List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+         CountDownLatch ended = new CountDownLatch(1);
+         AtomicInteger early = new AtomicInteger();
+         calling.action = () -> {
+            if (connected) {
+               second.close();
+            } else {
+               second.connect(next, model);
+            }
+            grace();
+         };
+         next.action = () -> {
+            operation.run(first.rti);
+            early.set(calling.inProgress.get());
+            ended.countDown();
+         };
+         first.connect(calling, CallbackModel.HLA_IMMEDIATE);
+         if (connected) {
+            second.connect(new NullFederateAmbassador(), CallbackModel.HLA_IMMEDIATE);
+            start(() -> {
+               awaitNotConnected(second);
+               second.connect(next, model);
+               second.listFederationExecutions();
+            }, failures);
+         } else {
+            // Delivered as soon as there is a connection.
+            scripted.pushCallback("FederationSaved", new byte[0]);
+         }
+         if (model == CallbackModel.HLA_EVOKED) {
+            start(() -> {
+               while (next.begun.get() == 0) {
+                  second.evokeCallback(0);
+               }
+            }, failures);
+         }
+         first.pushCallback("FederationSaved", new byte[0]);
+         assertTrue(ended.await(Federate.WAIT_MILLIS, TimeUnit.MILLISECONDS), "an end without a circle: " + failures);
+         assertEquals(0, early.get(), operation + " returned with the callback in progress, connected: " + connected);
+         await(() -> next.inProgress.get() == 0, "the callback of the new connection");
+         assertEquals(Collections.emptyList(), failures);
+         assertEquals(Collections.emptyList(), calling.failures);
+         assertEquals(Collections.emptyList(), next.failures);
+         first.rti.close();
+         second.close();
+         embedded.close();
+      }
+   }
+
+   /**
+    * The callbacks of two federates disable each other's, while a third thread ends the connection of the first one
+    * and makes the next one again and again. Every callback returns.
+    */
+   @Test
+   void aCircleIsSeenWhenAnAmbassadorInItHasConnectedAgainMeanwhile() throws Exception {
+      // Not closed when the test fails: the callbacks would be waited for.
+      EmbeddedRti embedded = new EmbeddedRti();
+      MicroRtiAmbassador first = embedded.ambassador();
+      MicroRtiAmbassador second = embedded.ambassador();
+      Scripted one = new Scripted();
+      Scripted two = new Scripted();
+      one.action = second::disableCallbacks;
+      two.action = first::disableCallbacks;
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      AtomicBoolean stop = new AtomicBoolean();
+      AtomicInteger rounds = new AtomicInteger();
+      second.connect(two, CallbackModel.HLA_IMMEDIATE);
+      Thread busy = start(() -> {
+         while (!stop.get()) {
+            second.enableCallbacks();
+            second.listFederationExecutions();
+            spin(20_000);
+         }
+      }, failures);
+      Thread again = start(() -> {
+         while (!stop.get()) {
+            // This thread delivers the callback: the next one begins as soon as can be after the end of the last.
+            first.connect(one, CallbackModel.HLA_EVOKED);
+            first.listFederationExecutions();
+            first.evokeCallback(0);
+            first.close();
+            rounds.incrementAndGet();
+         }
+      }, failures);
+      long end = System.nanoTime() + 5_000_000_000L;
+      while (System.nanoTime() < end) {
+         int before = rounds.get();
+         await(() -> rounds.get() > before, "a circle through a new connection: " + failures);
+      }
+      stop.set(true);
+      busy.join(Federate.WAIT_MILLIS);
+      again.join(Federate.WAIT_MILLIS);
+      assertFalse(busy.isAlive() || again.isAlive());
+      assertEquals(Collections.emptyList(), failures);
+      assertEquals(Collections.emptyList(), one.failures);
+      assertEquals(Collections.emptyList(), two.failures);
+      assertTrue(one.begun.get() > 0 && two.begun.get() > 0);
+      second.close();
+      embedded.close();
+   }
+
+   /**
+    * In a circle the callback in progress of the first federate is left to disable the callbacks: not after the
+    * thread that called has enabled them again.
+    */
+   @Test
+   void callbacksEnabledLastStayEnabled() throws Exception {
+      EmbeddedRti embedded = new EmbeddedRti();
+      MicroRtiAmbassador first = embedded.ambassador();
+      MicroRtiAmbassador second = embedded.ambassador();
+      Scripted one = new Scripted();
+      Scripted two = new Scripted();
+      AtomicInteger phase = new AtomicInteger();
+      AtomicBoolean circle = new AtomicBoolean();
+      one.action = () -> {
+         if (circle.get()) {
+            phase.set(1);
+            second.disableCallbacks();
+         }
+      };
+      two.action = () -> {
+         if (circle.get()) {
+            await(() -> phase.get() == 1, "the two callbacks of a circle do not both begin");
+            spin(3_000);
+            first.disableCallbacks();
+            phase.set(2);
+         }
+      };
+      first.connect(one, CallbackModel.HLA_IMMEDIATE);
+      second.connect(two, CallbackModel.HLA_IMMEDIATE);
+      for (int round = 0; round < 3000; round++) {
+         // The last callbacks of the round before have read `circle`.
+         await(() -> one.inProgress.get() == 0 && two.inProgress.get() == 0, "a callback does not end");
+         int ones = one.begun.get();
+         int twos = two.begun.get();
+         phase.set(0);
+         circle.set(true);
+         second.listFederationExecutions();
+         await(() -> two.begun.get() == twos + 1, "the callback of the second federate");
+         first.listFederationExecutions();
+         await(() -> phase.get() == 2, "a circle of two that disable");
+         spin(round % 1000 * 50L);
+         first.enableCallbacks();
+         circle.set(false);
+         first.listFederationExecutions();
+         await(() -> one.begun.get() == ones + 2, "callbacks still disabled after Enable Callbacks, round " + round);
+         // What was left to the callback of the second federate is done once that callback has returned.
+         await(() -> two.inProgress.get() == 0, "a callback does not end");
+         Thread.sleep(0, 200_000);
+         second.enableCallbacks();
+         second.listFederationExecutions();
+         await(() -> two.begun.get() == twos + 2, "the callback after the round");
+      }
+      assertEquals(Collections.emptyList(), one.failures);
+      assertEquals(Collections.emptyList(), two.failures);
+      first.close();
+      second.close();
+      embedded.close();
+   }
+
+   /**
+    * More virtual threads than there are processors connect and end one RTI ambassador. A virtual thread that waits
+    * inside the native library keeps the thread that carries it, and the one whose turn it is may need one to go
+    * on: they do not all wait there.
+    */
+   @Test
+   @EnabledForJreRange(min = JRE.JAVA_21)
+   void virtualThreadsTakeTurnsWhateverTheirNumber() throws Exception {
+      Method start = Thread.class.getMethod("startVirtualThread", Runnable.class);
+      EmbeddedRti embedded = new EmbeddedRti();
+      MicroRtiAmbassador rti = embedded.ambassador();
+      List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
+      AtomicInteger connections = new AtomicInteger();
+      List<Thread> threads = new ArrayList<>();
+      for (int i = 0; i < 4 * Runtime.getRuntime().availableProcessors(); i++) {
+         threads.add((Thread) start.invoke(null, (Runnable) () -> {
+            try {
+               for (int round = 0; round < 20; round++) {
+                  try {
+                     rti.connect(new NullFederateAmbassador(), CallbackModel.HLA_IMMEDIATE);
+                     connections.incrementAndGet();
+                  } catch (AlreadyConnected e) {
+                     // By another thread.
+                  }
+                  rti.close();
+               }
+            } catch (Throwable e) {
+               failures.add(e);
+            }
+         }));
+      }
+      long deadline = System.nanoTime() + Federate.WAIT_MILLIS * 1_000_000;
+      for (Thread thread : threads) {
+         thread.join(Math.max(1, (deadline - System.nanoTime()) / 1_000_000));
+         assertFalse(thread.isAlive(), () -> "the turn is lost after " + connections + " connections");
+      }
+      assertEquals(Collections.emptyList(), failures);
+      assertTrue(connections.get() > 0);
+      embedded.close();
    }
 }

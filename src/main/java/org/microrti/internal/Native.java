@@ -48,29 +48,39 @@ final class Native {
    static native byte[] connect(long ambassador, Object sink, long connection, byte[] configuration,
       byte[] credentials);
 
-   /** Disconnect (4.3). Returns what {@link #close} does. */
-   static native boolean disconnect(long ambassador);
+   /** Disconnect (4.3). Takes and returns what {@link #close} does. */
+   static native boolean disconnect(long ambassador, boolean turn);
 
    /**
     * Ends the connection without Disconnect, whatever the state of the federate. Never fails.
     *
+    * @param turn whether the caller has the turn: {@link #takeTurn} refuses it in a circle
     * @return true once no callback of the connection is in progress; false when it could not wait for the one
     *         in progress, which is the caller's own or waits for the caller's, directly or through others. The
     *         connection is ended all the same, and no other callback will come.
     */
-   static native boolean close(long ambassador);
+   static native boolean close(long ambassador, boolean turn);
+
+   /** Whether the calling thread is delivering a callback of some RTI ambassador, whichever. */
+   static native boolean delivering();
 
    /**
-    * Announces that the calling thread will wait for a thread that may be waiting for the callback in progress
-    * of this ambassador; {@link #waitEnd} must follow on the same thread.
+    * Waits until nobody else is inside Connect, Disconnect or {@link #close} of this ambassador, outside its
+    * callbacks. {@link #leaveTurn} must follow, on any thread.
     *
-    * @return false when that callback waits for the calling thread, directly or through others: the caller
-    *         must not wait, and {@link #waitEnd} must not follow
+    * @return false, without the turn, when who has it waits for a callback that waits for the calling thread,
+    *         directly or through others
     */
-   static native boolean waitBegin(long ambassador);
+   static native boolean takeTurn(long ambassador);
 
-   /** The wait announced by {@link #waitBegin} is over. */
-   static native void waitEnd();
+   /** The end of {@link #takeTurn}. */
+   static native void leaveTurn(long ambassador);
+
+   /**
+    * Whether there is a connection for Connect to refuse. Unlike {@link #state}, to ask takes no note of a loss:
+    * a Connect that succeeds after that would do away with its Connection Lost.
+    */
+   static native boolean hasConnection(long ambassador);
 
    /**
     * Closes every connection of the process to an RTI on the network, all at the same time, for the end of the
@@ -167,6 +177,9 @@ final class Native {
    /** Scripts an exception as the response to the next call. */
    static native void mockPushException(long ambassador, String name, String details);
 
+   /** The next request without a scripted answer gets none until the connection is closed or lost. */
+   static native void mockPushNoReply(long ambassador);
+
    /** Queues a serialized {@code CallbackRequest} as if the RTI had sent it. */
    static native void mockPushCallback(long ambassador, byte[] request);
 
@@ -188,8 +201,8 @@ final class Native {
    static native int liveEmbedded();
 
    /**
-    * How many waits for a callback in progress there are of threads that are inside a callback themselves:
-    * those {@link #waitBegin} counts. Unlike {@link #waitBegin}, asking changes nothing.
+    * How many waits there are, for a callback or for a turn, of threads that are inside a callback or have a
+    * turn themselves.
     */
    static native int waits();
 }
