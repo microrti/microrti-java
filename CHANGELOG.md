@@ -6,6 +6,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-29
+
+### Changed
+
+- On top of the Rust crates 0.8.3 of MicroRTI (they were 0.8.1); the CI tests against the server of that release.
+- Over the network, `evokeCallback` and `evokeMultipleCallbacks` no longer wait a millisecond or two more than asked,
+  which limited a federate of the model `HLA_EVOKED` to less than a thousand callbacks a second. A minimum time of zero
+  now returns at once when nothing is there: a loop that relied on that wait to leave the processor alone has to give a
+  minimum time.
+- On the RTI inside the process, registering, updating and deleting object instances no longer takes a time
+  proportional to the number of instances of the federation execution, and the memory kept about a federate no longer
+  grows with the instances that were deleted.
+
 ### Fixed
 
 - `HLAvariableArray` and `HLAfixedArray` of variant records could give or read wrong octets without an exception
@@ -33,6 +46,10 @@ All notable changes to this project are documented in this file. The format is b
   virtual threads: by default one per processor, so a single callback in a container with one processor.
 - An `EmbeddedRti` that the federate had registered for the scheme `embedded` was replaced by the RTI the
   process shares the first time a Connect named `embedded:` or `EmbeddedRti.shared()` was called.
+- `disconnect` and the end of a connection no longer wait for an Evoke that another thread began at the same moment
+  and that finds no connection: they lasted as long as its minimum time.
+- Over the network on Windows, Connect and the reconnection after a lost connection try again when the system answers
+  that it has no local port (error 10055), which it does now and then with thousands of ports free.
 
 ## [0.1.3] - 2026-12-24
 

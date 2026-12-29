@@ -17,10 +17,10 @@ env:
   CARGO_INCREMENTAL: "0"
   # The release of MicroRTI whose `microrti` server and `chat` federate the network tests run against.
   # The archives of the server and their SHA-256 in the matrix below are the ones of that release.
-  MICRORTI_REF: v0.8.1
+  MICRORTI_REF: v0.8.3
   # The commit of MicroRTI whose interoperability scenario the job `interop` runs (.github/interop.sh):
   # a tag or a full commit id, normally MICRORTI_REF.
-  MICRORTI_INTEROP_REF: v0.8.1
+  MICRORTI_INTEROP_REF: v0.8.3
 
 jobs:
   checks:
@@ -82,33 +82,33 @@ jobs:
             runner: ubuntu-24.04
             jdk: temurin
             server: microrti-x86_64-unknown-linux-gnu.tar.gz
-            sha256: 96d91a0cda5a870164af60173bfb1b62f10690fac253c4e3b8b458352451db44
+            sha256: cb151f11ab28f187b1459fd6624371be0f8e1d8c77a9029babd32b38012f78f1
           - name: linux-aarch64
             runner: ubuntu-24.04-arm
             jdk: temurin
             server: microrti-aarch64-unknown-linux-gnu.tar.gz
-            sha256: 884fd1a8b11080f240390d35ce0b58d52ed06f01a8549f5384bb501650fb02e4
+            sha256: a2a6687f046c42cd0408e6a48474a853fafbf9886b75faaeead1ea2f3d2655d5
           - name: macos-aarch64
             runner: macos-15
             jdk: temurin
             server: microrti-aarch64-apple-darwin.tar.gz
-            sha256: ea87e41b6e9521b324c6142781c92d14e1dbe6ac5ebf9220d6f6bb164c35fd6b
+            sha256: 8f54f4c54ad99b1410d6651d25d5c2ae7ec430bd6dd6fb47dd40f21d4977fd8b
           - name: macos-x86_64
             runner: macos-15-intel
             jdk: temurin
             server: microrti-x86_64-apple-darwin.tar.gz
-            sha256: 0f0ce74bdb133a227b80f4f87bf80e3a5b9759195894597445613572f7379b2c
+            sha256: 6c42cd04ebfcee6a8ecc4c199cec7058987f1817fa7e4ec6356129dae5ff2e4e
           - name: windows-x86_64
             runner: windows-2025
             jdk: temurin
             server: microrti-x86_64-pc-windows-msvc.zip
-            sha256: 35f6d1ac82bfa021a21055bee969fa72fe70bffc9aad1ca36d01c4ad12a7f5a4
+            sha256: 6cd33e0170a71ffc21917608aeeef73bac09220c55f918b448225c4b30dd5425
           - name: windows-aarch64
             runner: windows-11-arm
             # Temurin has no JDK 11 for Windows on ARM64.
             jdk: microsoft
             server: microrti-aarch64-pc-windows-msvc.zip
-            sha256: d4819eafb5d5b5ab8d0f1e6c30f43f5069fc4c77444e8cb1e6c7a64b0740684a
+            sha256: c3be3131b7dcd6c254c57c23ee80e233d67687cb2ca829bae7478d74830aa269
     defaults:
       run:
         shell: bash
@@ -255,7 +255,7 @@ jobs:
       - name: Fetch the MicroRTI server of the release
         env:
           ARCHIVE: microrti-x86_64-unknown-linux-gnu.tar.gz
-          SHA256: 96d91a0cda5a870164af60173bfb1b62f10690fac253c4e3b8b458352451db44
+          SHA256: cb151f11ab28f187b1459fd6624371be0f8e1d8c77a9029babd32b38012f78f1
         run: |
           mkdir -p .rti && cd .rti
           curl --proto '=https' --tlsv1.2 --silent --show-error --fail --location --remote-name \
