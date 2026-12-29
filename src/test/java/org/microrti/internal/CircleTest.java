@@ -622,8 +622,20 @@ class CircleTest {
       MicroRtiAmbassador second = embedded.ambassador();
       Scripted one = new Scripted();
       Scripted two = new Scripted();
+      // In some rounds nobody disables the callbacks of the first federate.
+      AtomicBoolean alone = new AtomicBoolean();
+      AtomicInteger disabling = new AtomicInteger();
       one.action = second::disableCallbacks;
-      two.action = first::disableCallbacks;
+      two.action = () -> {
+         disabling.incrementAndGet();
+         try {
+            if (!alone.get()) {
+               first.disableCallbacks();
+            }
+         } finally {
+            disabling.decrementAndGet();
+         }
+      };
       List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
       AtomicBoolean stop = new AtomicBoolean();
       AtomicInteger rounds = new AtomicInteger();
@@ -637,10 +649,20 @@ class CircleTest {
       }, failures);
       Thread again = start(() -> {
          while (!stop.get()) {
+            // What was done to a connection is over with it: the callback of the next one comes, unless its callbacks
+            // are disabled in their turn, which chance may have happen to all the others.
+            alone.set(rounds.get() % 10 == 0);
+            if (alone.get()) {
+               await(() -> disabling.get() == 0, "a Disable Callbacks of the round before");
+            }
+            int before = one.begun.get();
             // This thread delivers the callback: the next one begins as soon as can be after the end of the last.
             first.connect(one, CallbackModel.HLA_EVOKED);
             first.listFederationExecutions();
-            first.evokeCallback(0);
+            first.evokeCallback(alone.get() ? 20 : 0);
+            if (alone.get()) {
+               assertEquals(before + 1, one.begun.get(), "callbacks of a connection that nobody disables");
+            }
             first.close();
             rounds.incrementAndGet();
          }
