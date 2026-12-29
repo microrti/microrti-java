@@ -18,6 +18,8 @@ All notable changes to this project are documented in this file. The format is b
   its factory every variant, with `setVariant`**;
   the octets were right only if no alternative has an octet boundary above 4 (that of an `HLAfloat64BE` is 8).
 - An array whose elements cannot be of one datatype is refused.
+- An `EmbeddedRti` that the federate had registered for the scheme `embedded` was replaced by the RTI the
+  process shares the first time a Connect named `embedded:` or `EmbeddedRti.shared()` was called.
 
 ## [0.1.3] - 2026-12-24
 

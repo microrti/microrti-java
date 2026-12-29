@@ -30,11 +30,16 @@ import hla.rti1516_2025.exceptions.RTIinternalError;
 import hla.rti1516_2025.exceptions.Unauthorized;
 import hla.rti1516_2025.exceptions.UnsupportedCallbackModel;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.ServiceLoader;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.microrti.testing.Federate;
 import org.microrti.testing.Fleet;
 import org.microrti.testing.Foms;
+import org.microrti.testing.Jvm;
+import org.microrti.testing.OwnRtiProbe;
 import org.microrti.testing.Recorder;
 
 /** Connections: the factory of the standard API, the variants of Connect, RTI addresses, passwords, close. */
@@ -286,5 +291,14 @@ class ConnectionTest {
          RtiConfiguration.createConfiguration().withRtiAddress("embedded:"));
       assertTrue(result.addressUsed);
       shared.disconnect();
+   }
+
+   /** An RTI the federate registers for the scheme {@code embedded} keeps it: the shared one does not take over. */
+   @ParameterizedTest
+   @ValueSource(strings = {"address", "shared"})
+   void anRtiOfTheFederateKeepsTheSchemeEmbedded(String first) throws Exception {
+      Jvm.Outcome outcome = Jvm.run(Collections.emptyList(), OwnRtiProbe.class, first);
+      assertEquals(0, outcome.exitCode, outcome.toString());
+      assertTrue(outcome.output.contains("reached its own RTI"), outcome.toString());
    }
 }

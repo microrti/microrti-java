@@ -89,7 +89,8 @@ public final class EmbeddedRti implements AutoCloseable {
 
    /**
     * The RTI of the RTI address {@code embedded:}, created the first time it is asked for, here or by a
-    * Connect with that address. It has no password and lives as long as the process.
+    * Connect with that address. It has no password and lives as long as the process. While the federate has
+    * registered another RTI for the scheme {@code embedded}, the address leads to that one.
     */
    public static EmbeddedRti shared() {
       return new EmbeddedRti(EmbeddedCore.shared());
