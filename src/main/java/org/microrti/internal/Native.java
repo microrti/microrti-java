@@ -48,14 +48,36 @@ final class Native {
    static native byte[] connect(long ambassador, Object sink, long connection, byte[] configuration,
       byte[] credentials);
 
-   /** Disconnect (4.3). */
-   static native void disconnect(long ambassador);
+   /** Disconnect (4.3). Returns what {@link #close} does. */
+   static native boolean disconnect(long ambassador);
 
-   /** Ends the connection without Disconnect, whatever the state of the federate. Never fails. */
-   static native void close(long ambassador);
+   /**
+    * Ends the connection without Disconnect, whatever the state of the federate. Never fails.
+    *
+    * @return true once no callback of the connection is in progress; false when it could not wait for the one
+    *         in progress, which is the caller's own or waits for the caller's, directly or through others. The
+    *         connection is ended all the same, and no other callback will come.
+    */
+   static native boolean close(long ambassador);
 
-   /** {@link #close} for every RTI ambassador of the process. */
-   static native void closeAll();
+   /**
+    * Announces that the calling thread will wait for a thread that may be waiting for the callback in progress
+    * of this ambassador; {@link #waitEnd} must follow on the same thread.
+    *
+    * @return false when that callback waits for the calling thread, directly or through others: the caller
+    *         must not wait, and {@link #waitEnd} must not follow
+    */
+   static native boolean waitBegin(long ambassador);
+
+   /** The wait announced by {@link #waitBegin} is over. */
+   static native void waitEnd();
+
+   /**
+    * Closes every connection of the process to an RTI on the network, all at the same time, for the end of the
+    * virtual machine. Waits for no callback, and no longer than {@code limit} seconds. No connection can be
+    * made any more.
+    */
+   static native void endConnections(double limit);
 
    /**
     * Join Federation Execution (4.11), whatever the logical time implementation of the federation execution:
@@ -157,11 +179,17 @@ final class Native {
    /** The callback responses received so far: each a {@code CallbackResponse} after its length on 4 bytes. */
    static native byte[] mockCallbackResponses(long ambassador);
 
-   // ---- For the tests of release ----
+   // ---- For the tests of release and of waits ----
 
    /** How many RTI ambassadors the library holds. */
    static native int liveAmbassadors();
 
    /** How many embedded RTIs the library holds. */
    static native int liveEmbedded();
+
+   /**
+    * How many waits for a callback in progress there are of threads that are inside a callback themselves:
+    * those {@link #waitBegin} counts. Unlike {@link #waitBegin}, asking changes nothing.
+    */
+   static native int waits();
 }

@@ -41,11 +41,6 @@ impl<T> Registry<T> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).1.remove(&id)
     }
 
-    /// Every object.
-    pub fn all(&self) -> Vec<Arc<T>> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner).1.values().cloned().collect()
-    }
-
     /// How many objects there are.
     pub fn len(&self) -> usize {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner).1.len()

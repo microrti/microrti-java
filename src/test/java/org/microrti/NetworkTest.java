@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,11 +45,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.microrti.internal.NativeLoader;
 import org.microrti.testing.Child;
+import org.microrti.testing.ExitTwoProbe;
 import org.microrti.testing.Federate;
 import org.microrti.testing.Fleet;
 import org.microrti.testing.Foms;
+import org.microrti.testing.Jvm;
 import org.microrti.testing.Recorder;
 import org.microrti.testing.ShutdownProbe;
 import org.microrti.testing.Times;
@@ -312,5 +316,32 @@ class NetworkTest {
       watcher.rti.resignFederationExecution(ResignAction.NO_ACTION);
       watcher.rti.destroyFederationExecution("Shutdown");
       watcher.rti.disconnect();
+   }
+
+   /**
+    * A callback of one federate stops the virtual machine while a second federate of the process is joined. The
+    * callback never returns; the library ends both sessions all the same, and the RTI resigns both federates
+    * instead of keeping them for a reconnection (12.13).
+    */
+   @ParameterizedTest
+   @EnumSource(names = {"HLA_EVOKED", "HLA_IMMEDIATE"})
+   void anExitAskedInsideACallbackEndsEveryConnectionOfTheProcess(CallbackModel model) throws Exception {
+      String address = start(new HashMap<>(), "tcp").get("tcp");
+      Federate creator = connect(address, CallbackModel.HLA_EVOKED, "");
+      creator.rti.createFederationExecution("Exit", Foms.fleet());
+      Jvm.Outcome outcome = Jvm.run(Collections.emptyList(), ExitTwoProbe.class, model.name(), address);
+      assertEquals(7, outcome.exitCode, outcome.toString());
+      assertTrue(outcome.output.contains("both joined"), outcome.toString());
+      long deadline = System.nanoTime() + Federate.WAIT_MILLIS * 1_000_000;
+      while (true) {
+         try {
+            creator.rti.destroyFederationExecution("Exit");
+            break;
+         } catch (FederatesCurrentlyJoined e) {
+            assertTrue(System.nanoTime() < deadline, "a federate of the process that ended is still joined");
+            Thread.sleep(20);
+         }
+      }
+      creator.rti.disconnect();
    }
 }

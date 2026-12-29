@@ -19,7 +19,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * holds no gate, and one that is through never waits for a callback. The operations that wait for a callback
  * of another connection (Connect, Disconnect, Close, the two Evoke services, Disable Callbacks) leave the
  * gate while they last when a callback invokes them ({@link #stepOut}), as {@code Object.wait} leaves a
- * monitor. No other service waits for a callback.
+ * monitor. No other service waits for a callback. Two callbacks that wait for each other's connection are
+ * another matter, with or without a shared instance: the native library sees that circle, and one of the
+ * operations then returns without waiting.
  */
 final class FederateGate {
    private static final Map<Key, FederateGate> GATES = new HashMap<>();

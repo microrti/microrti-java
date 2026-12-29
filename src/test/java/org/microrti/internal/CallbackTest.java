@@ -23,6 +23,7 @@ import hla.rti1516_2025.RegionHandleSet;
 import hla.rti1516_2025.ResignAction;
 import hla.rti1516_2025.RestoreStatus;
 import hla.rti1516_2025.auth.HLAplainTextPassword;
+import hla.rti1516_2025.exceptions.AlreadyConnected;
 import hla.rti1516_2025.exceptions.CallNotAllowedFromWithinCallback;
 import hla.rti1516_2025.exceptions.ConnectionFailed;
 import hla.rti1516_2025.exceptions.CouldNotCreateLogicalTimeFactory;
@@ -394,6 +395,23 @@ class CallbackTest {
       // The scripted link is gone: there is nothing to connect to again.
       assertThrows(ConnectionFailed.class,
          () -> mock.rti.connect(mock.recorder.ambassador, CallbackModel.HLA_EVOKED));
+   }
+
+   /**
+    * The connection is lost and nobody has noticed: the ambassador is still connected for its federate, Connect
+    * is refused as such (4.2.5), and the federate is told of the loss by the next evocation (4.4).
+    */
+   @Test
+   void aConnectBeforeALossWasToldDoesNotReplaceTheConnectionLost() throws Exception {
+      MockRti mock = new MockRti().connect(CallbackModel.HLA_EVOKED);
+      Recorder second = new Recorder();
+      mock.loseConnection("the cable was cut");
+      assertThrows(AlreadyConnected.class, () -> mock.rti.connect(second.ambassador, CallbackModel.HLA_EVOKED));
+      mock.rti.evokeMultipleCallbacks(0.0, 5.0);
+      List<Recorder.Event> events = mock.recorder.events();
+      assertEquals(1, events.size(), events.toString());
+      assertEquals("connectionLost", events.get(0).name);
+      assertEquals(0, second.count(), "the federate that was refused hears nothing");
    }
 
    @Test

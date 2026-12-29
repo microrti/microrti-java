@@ -128,6 +128,9 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    private static final long DEFAULT_EXIT_GRACE_MILLIS = 2000;
 
+   /** How long the shutdown hook waits for the RTIs to answer when it closes the connections, in seconds. */
+   private static final double EXIT_CLOSE_SECONDS = 2.0;
+
    /** The numbers of the native ambassadors not released yet, for the shutdown hook to look at. */
    private static final Set<Long> HANDLES = ConcurrentHashMap.newKeySet();
 
@@ -137,7 +140,10 @@ abstract class AmbassadorBase implements AutoCloseable {
    /** The number of the native ambassador. */
    final long handle;
 
-   /** Serializes Connect, Disconnect and {@link #close} invoked outside callbacks. */
+   /**
+    * Serializes Connect, Disconnect and {@link #close} invoked outside callbacks. Taken by {@link #takeTurn}
+    * only: who holds it may be waiting for a callback.
+    */
    private final ReentrantLock lifecycle = new ReentrantLock();
 
    /** The connections whose callbacks may still arrive, by number. */
@@ -258,8 +264,9 @@ abstract class AmbassadorBase implements AutoCloseable {
     *
     * <p>The shutdown hooks of the federate run at the same time as this one, and may still use their
     * ambassadors: to resign with an action of their own, to disconnect. So the connections are closed only
-    * once a grace period has passed ({@link #EXIT_GRACE}), or as soon as none is open any more. The close
-    * itself is bounded as well: a callback that never returns does not hold the exit back.
+    * once a grace period has passed ({@link #EXIT_GRACE}), or as soon as none is open any more. They are then
+    * closed all at the same time, in a bounded time and without waiting for a callback: one that invoked
+    * {@code System.exit} never returns, and must not leave the federates of the other connections joined.
     */
    private static void closeConnectionsAtExit() {
       if (!HOOK.compareAndSet(false, true)) {
@@ -284,19 +291,10 @@ abstract class AmbassadorBase implements AutoCloseable {
          if (!anyConnected()) {
             return;
          }
-         Thread closer = new Thread(() -> {
-            try {
-               Native.closeAll();
-            } catch (RuntimeException e) {
-               // Nothing left to tell.
-            }
-         }, "microrti-exit-close");
-         closer.setDaemon(true);
-         closer.start();
          try {
-            closer.join(2000);
-         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+            Native.endConnections(EXIT_CLOSE_SECONDS);
+         } catch (RuntimeException e) {
+            // Nothing left to tell.
          }
       }, "microrti-exit");
       try {
@@ -726,7 +724,15 @@ abstract class AmbassadorBase implements AutoCloseable {
          credentialsBytes = w.toByteArray();
       }
       FederateGate gate = FederateGate.stepOut();
-      lifecycle.lock();
+      if (!takeTurn()) {
+         FederateGate.stepIn(gate);
+         // As in the native library: a connected ambassador refuses, whoever waits for whom (4.2.5).
+         if (isConnected()) {
+            throw new AlreadyConnected("this RTI ambassador is already connected");
+         }
+         throw new RTIinternalError(
+            "the callback in progress of this RTI ambassador waits for the one that invokes Connect");
+      }
       try {
          Connection connection = new Connection(CONNECTIONS.incrementAndGet(), federateAmbassador,
             callbackModel == CallbackModel.HLA_IMMEDIATE);
@@ -803,12 +809,13 @@ abstract class AmbassadorBase implements AutoCloseable {
          throw new CallNotAllowedFromWithinCallback("Disconnect cannot be invoked from within a callback");
       }
       FederateGate gate = FederateGate.stepOut();
-      lifecycle.lock();
+      boolean turn = takeTurn();
       try {
          Connection connection = current.get();
          pause(connection, true);
+         boolean over;
          try {
-            Native.disconnect(handle);
+            over = Native.disconnect(handle);
          } catch (NativeException e) {
             pause(connection, false);
             RTIexception exception = Exceptions.create(e.name(), e.details());
@@ -820,11 +827,41 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
          if (connection != null) {
             end(connection);
-            awaitThread(connection);
+            if (turn && over) {
+               awaitThread(connection);
+            }
          }
       } finally {
-         lifecycle.unlock();
+         if (turn) {
+            lifecycle.unlock();
+         }
          FederateGate.stepIn(gate);
+      }
+   }
+
+   /**
+    * Waits for the end of a Connect, a Disconnect or a Close of another thread. That thread may itself wait for
+    * a callback in progress of this ambassador, so this counts as such a wait.
+    *
+    * @return false, without the turn, when that callback waits for the calling thread, directly or through
+    *         others
+    */
+   private boolean takeTurn() {
+      if (lifecycle.tryLock()) {
+         return true;
+      }
+      try {
+         if (!Native.waitBegin(handle)) {
+            return false;
+         }
+         try {
+            lifecycle.lock();
+         } finally {
+            Native.waitEnd();
+         }
+         return true;
+      } finally {
+         Reference.reachabilityFence(this);
       }
    }
 
@@ -838,6 +875,11 @@ abstract class AmbassadorBase implements AutoCloseable {
     * from within a callback: no other callback is delivered then. Invoked while a Connect or a Disconnect of
     * another thread is in progress, it ends the connection once that one has returned; an evoke without a
     * connection holds back neither. The ambassador may connect again.
+    *
+    * <p>Invoked while another thread is inside a callback of this ambassador, it returns once that callback has
+    * returned, as Disconnect does. Only a callback of another ambassador that this callback waits for, directly
+    * or through others (two callbacks that close the ambassador of each other), does not wait: the connection
+    * is ended all the same and no other callback is delivered, but the one in progress still runs.
     */
    @Override
    public final void close() {
@@ -850,26 +892,32 @@ abstract class AmbassadorBase implements AutoCloseable {
          return;
       }
       FederateGate gate = FederateGate.stepOut();
-      lifecycle.lock();
+      boolean turn = takeTurn();
       try {
          Connection connection = current.get();
          pause(connection, true);
-         closeNative();
+         boolean over = closeNative();
          if (connection != null) {
             end(connection);
-            awaitThread(connection);
+            if (turn && over) {
+               awaitThread(connection);
+            }
          }
       } finally {
-         lifecycle.unlock();
+         if (turn) {
+            lifecycle.unlock();
+         }
          FederateGate.stepIn(gate);
       }
    }
 
-   private void closeNative() {
+   /** Returns whether no callback of the connection is in progress any more. */
+   private boolean closeNative() {
       try {
-         Native.close(handle);
+         return Native.close(handle);
       } catch (NativeException e) {
          LOG.log(System.Logger.Level.DEBUG, "could not close an RTI ambassador", e);
+         return false;
       } finally {
          Reference.reachabilityFence(this);
       }

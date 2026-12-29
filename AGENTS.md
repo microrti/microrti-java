@@ -14,7 +14,7 @@ repository encodes and decodes the Federate Protocol messages in Java and carrie
 | --- | --- |
 | `src/main/java/hla/` | the Java API of the standard, IEEE material: **never edited** |
 | `proto/`, `tools/hla4_clauses.json` | inputs of the generator, copied from the MicroRTI repository |
-| `native/` | the Rust crate `microrti-java` (cdylib): the native methods of `org.microrti.internal.Native` |
+| `native/` | the Rust crate `microrti-java` (cdylib): the native methods of `org.microrti.internal.Native`; `waiting.rs` knows who waits for whose callback, `link.rs` closes the connections at the end of the virtual machine |
 | `src/main/java/org/microrti/` | the public additions: `EmbeddedRti`, `FomUrlPolicy`, `MicroRtiAmbassador` |
 | `.../internal/AmbassadorBase.java` | everything with state: Connect, Disconnect, Join, Resign, callback delivery, release |
 | `.../internal/RtiAmbassadorImpl.java`, `CallbackDispatcher.java`, `Enums.java`, `Exceptions.java`, `Handles.java`, `src/test/.../GeneratedTables.java` | **generated** by `tools/gen_java.py` |
@@ -59,6 +59,10 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   (`RtiAmbassador::callback_time_implementation_name`), which Java decodes them with. Join goes through
   `RtiAmbassador::join_raw`, which accepts any implementation: Java finds the factory, or resigns. Whether a
   thread is delivering a callback is the Rust client's to say (`Native.withinCallback`).
+* **Nothing waits for a callback out of sight.** Whatever waits for the callback in progress of an ambassador,
+  or for a thread that does, is a `Wait` of `native/src/waiting.rs` (from Java `Native.waitBegin`, as
+  `takeTurn` does), which is refused when it would close a circle. The shutdown hook waits for no callback:
+  one of them may be what stops the virtual machine.
 * **The native library holds no strong reference to a Java object.** The receiver of the callbacks is a
   weak reference: an ambassador nobody can reach is released by its `Cleaner`.
 * **The conformance page follows the code.** `docs/CONFORMANCE.md` gives each choice made where the
@@ -94,7 +98,7 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
 | Tests | What they drive |
 | --- | --- |
 | `internal/ServiceReflectionTest`, `CallbackTest`, `TypesTest`, `ContainersTest`, `JoinTimeFactoryTest`, `FederateTimeFactoryTest`, `FederateTimeLookupTest` | every service, exception and callback against the scripted link of the native library, where the test plays the RTI (the last two an RTI whose federation execution uses a time implementation of the federate, `testing/TickTimes`, `testing/SubclassTimes`) |
-| `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest`, `PrecedenceTest`, `LifecycleTest` | federates of one process on an embedded RTI |
+| `FederationTest`, `ConnectionTest`, `FomDesignatorTest`, `ThreadsTest`, `PrecedenceTest`, `LifecycleTest`, `internal/CircleTest` | federates of one process on an embedded RTI |
 | `internal/ReleaseTest`, `ReachabilityTest`, `ShutdownTest` | release by the `Cleaner`, released numbers, an ambassador kept while a service runs, the exit of the virtual machine (in a child process) |
 | `NetworkTest`, `ExamplesTest` | the real `microrti` server on every transport, the examples, the `chat` federate written in Rust |
 | `ConformancePageTest` | `docs/CONFORMANCE.md`: every test it cites runs, every row of its choices, exceptions and deviations cites one |

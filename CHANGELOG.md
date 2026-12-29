@@ -18,6 +18,12 @@ All notable changes to this project are documented in this file. The format is b
   its factory every variant, with `setVariant`**;
   the octets were right only if no alternative has an octet boundary above 4 (that of an `HLAfloat64BE` is 8).
 - An array whose elements cannot be of one datatype is refused.
+- Two callbacks in progress that ended the connection of each other's ambassador, or disabled or evoked each
+  other's callbacks, waited for each other for ever; so did three or more in a circle, or two of them and a
+  thread that was ending one of these connections. The operation that would close the circle no longer waits.
+- `System.exit` invoked inside a callback left the federates of the other connections joined on an RTI of the
+  network: the library waited for that callback, which never returns, before it closed them. It now closes all
+  the connections at the same time, in 2 seconds at most.
 - An `EmbeddedRti` that the federate had registered for the scheme `embedded` was replaced by the RTI the
   process shares the first time a Connect named `embedded:` or `EmbeddedRti.shared()` was called.
 

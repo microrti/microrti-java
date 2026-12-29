@@ -297,7 +297,7 @@ class ThreadsTest {
    /**
     * Two federate ambassadors, each given to two connections, whose callbacks all invoke services on every other
     * connection, again and again. Those that wait for a callback are only invoked on a connection of a higher
-    * number: two callbacks that wait for each other's connection never return, shared or not.
+    * number, so that no callback closes a circle: {@code CircleTest} has the circles.
     */
    @Test
    void callbacksOfSharedFederateAmbassadorsInvokeServicesOnEachOther() throws Exception {

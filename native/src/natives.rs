@@ -19,8 +19,10 @@ use microrti_client::{
 use prost::Message;
 
 use crate::ambassador::{AMBASSADORS, Ambassador, Source};
-use crate::embedded::{EMBEDDED, is_shared, shared};
+use crate::embedded::{self, EMBEDDED, is_shared, shared};
 use crate::errors::{Outcome, ThrowNative, internal};
+use crate::link;
+use crate::waiting::Wait;
 
 /// Declares one static native method of `org.microrti.internal.Native`.
 macro_rules! native {
@@ -41,9 +43,11 @@ pub const METHODS: &[NativeMethod] = &[
     native!(ambassador_new_embedded(embedded: jlong) -> jlong),
     native!(ambassador_free(ambassador: jlong)),
     native!(connect(ambassador: jlong, sink: JObject, connection: jlong, configuration: jbyte[], credentials: jbyte[]) -> jbyte[]),
-    native!(disconnect(ambassador: jlong)),
-    native!(close(ambassador: jlong)),
-    native!(close_all()),
+    native!(disconnect(ambassador: jlong) -> jboolean),
+    native!(close(ambassador: jlong) -> jboolean),
+    native!(wait_begin(ambassador: jlong) -> jboolean),
+    native!(wait_end()),
+    native!(end_connections(limit: jdouble)),
     native!(join(ambassador: jlong, federate_name: JString, federate_type: JString, federation_name: JString, modules: jbyte[]) -> jbyte[]),
     native!(resign(ambassador: jlong, action: jint)),
     native!(evoke_callback(ambassador: jlong, minimum: jdouble) -> jboolean),
@@ -71,6 +75,7 @@ pub const METHODS: &[NativeMethod] = &[
     native!(mock_callback_responses(ambassador: jlong) -> jbyte[]),
     native!(live_ambassadors() -> jint),
     native!(live_embedded() -> jint),
+    native!(waits() -> jint),
 ];
 
 // ---- Arguments and results ----
@@ -182,19 +187,33 @@ fn connect<'local>(
     Ok(env.byte_array_from_slice(&wire.encode_to_vec())?)
 }
 
-fn disconnect<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<()> {
+fn disconnect<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<jboolean> {
     Ok(AMBASSADORS.get(ambassador)?.disconnect()?)
 }
 
-fn close<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<()> {
-    AMBASSADORS.get(ambassador)?.close();
+fn close<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<jboolean> {
+    Ok(AMBASSADORS.get(ambassador)?.close())
+}
+
+fn wait_begin<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+) -> Outcome<jboolean> {
+    Ok(AMBASSADORS.get(ambassador)?.wait_begin())
+}
+
+fn wait_end<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<()> {
+    Wait::end();
     Ok(())
 }
 
-fn close_all<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<()> {
-    for ambassador in AMBASSADORS.all() {
-        ambassador.close();
-    }
+fn end_connections<'local>(_env: &mut Env<'local>, _class: JClass<'local>, limit: jdouble) -> Outcome<()> {
+    link::end_connections(seconds(limit));
     Ok(())
 }
 
@@ -349,7 +368,7 @@ fn embedded_register<'local>(
     scheme: JString<'local>,
 ) -> Outcome<()> {
     let scheme = text(env, &scheme, "the address scheme")?;
-    EMBEDDED.get(embedded)?.register(&scheme);
+    embedded::register(&*EMBEDDED.get(embedded)?, &scheme);
     Ok(())
 }
 
@@ -361,7 +380,7 @@ fn embedded_unregister<'local>(
     scheme: JString<'local>,
 ) -> Outcome<jboolean> {
     let scheme = text(env, &scheme, "the address scheme")?;
-    Ok(EMBEDDED.get(embedded)?.unregister(&scheme))
+    Ok(embedded::unregister(&*EMBEDDED.get(embedded)?, &scheme))
 }
 
 fn embedded_set_fom_url_policy<'local>(
@@ -504,7 +523,7 @@ fn mock_callback_responses<'local>(
     Ok(env.byte_array_from_slice(&bytes)?)
 }
 
-// ---- For the tests of release ----
+// ---- For the tests of release and of waits ----
 
 fn live_ambassadors<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<jint> {
     Ok(count(AMBASSADORS.len()))
@@ -512,4 +531,8 @@ fn live_ambassadors<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> O
 
 fn live_embedded<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<jint> {
     Ok(count(EMBEDDED.len()))
+}
+
+fn waits<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<jint> {
+    Ok(count(Wait::in_progress()))
 }

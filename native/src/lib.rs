@@ -13,11 +13,16 @@
 //! * Callbacks reach the Java side as the `CallbackRequest` messages the RTI sent, not decoded.
 //! * Callbacks are delivered inside Evoke Callback and Evoke Multiple Callbacks only, on the Java thread
 //!   that invoked them: no thread of this library ever enters the Java virtual machine.
+//! * What waits for a callback in progress never waits in a circle ([`waiting`]), and the end of the virtual
+//!   machine closes the connections to the network all at once ([`link`]).
 //! * A handle is a number of a [`registry`], never an address.
 #![warn(missing_docs)]
 
 mod ambassador;
 mod embedded;
+mod ending;
 mod errors;
+mod link;
 pub mod natives;
 mod registry;
+mod waiting;

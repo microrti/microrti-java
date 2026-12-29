@@ -180,7 +180,9 @@ the known deviations and the inconsistencies of the Java API noticed on the way 
   of the Federate Protocol would otherwise keep the session, and the federate joined, for a reconnection
   (12.13). The library first waits up to 2 seconds for the connections to end, and stops waiting as soon as
   none is open: a shutdown hook of the federate that resigns with the action it chooses and disconnects in
-  that time is not disturbed. `-Dorg.microrti.exit.grace=<milliseconds>` changes the wait;
+  that time is not disturbed. It then closes all of them at the same time, in 2 seconds at most, also when
+  `System.exit` was invoked inside a callback, which never returns.
+  `-Dorg.microrti.exit.grace=<milliseconds>` changes the wait;
   `-Dorg.microrti.exit.close=false` (read when the first ambassador is made) registers no hook at all, which
   also leaves the class loader of the library free in an application server. A process that is killed runs
   no hook: its RTI keeps its sessions until they time out.
@@ -190,6 +192,10 @@ the known deviations and the inconsistencies of the Java API noticed on the way 
 * A thread waiting in Evoke Callback is not woken by `Thread.interrupt()`; give the wait a bound.
 * Two threads that evoke callbacks of one ambassador at once take turns: the second waits for the first to
   return, even with a minimum time of zero.
+* Disconnect, `close()` and Disable Callbacks return once the callback in progress on another thread has
+  returned. When that callback waits for the caller, directly or through others (two callbacks that close
+  each other's ambassador), they return while it is still in progress; no other callback follows it. In such
+  a circle an Evoke service returns `false` at once, and Connect fails with `RTIinternalError`.
 * A service waits for the answer of the RTI without a time limit of its own.
 * One decoded value has at most 65 536 array elements that take no octets, such as records without fields;
   an array made without a factory and without an element has the octet boundary of
