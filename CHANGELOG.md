@@ -24,6 +24,13 @@ All notable changes to this project are documented in this file. The format is b
 - `System.exit` invoked inside a callback left the federates of the other connections joined on an RTI of the
   network: the library waited for that callback, which never returns, before it closed them. It now closes all
   the connections at the same time, in 2 seconds at most.
+- An RTI ambassador whose connection in the model `HLA_IMMEDIATE` was lost, and that connected again before its
+  federate was told (the callbacks were disabled, or one was in progress, or a first Connect had failed),
+  could receive the first callbacks of the new connection on the thread of the old one. In the model
+  `HLA_EVOKED`, callbacks thus came that the federate had not evoked.
+- On Java 21 and later, a program could stop for ever when a virtual thread ended a connection while callbacks
+  on virtual threads were ending the same one, if these callbacks were as many as the threads that carry the
+  virtual threads: by default one per processor, so a single callback in a container with one processor.
 - An `EmbeddedRti` that the federate had registered for the scheme `embedded` was replaced by the RTI the
   process shares the first time a Connect named `embedded:` or `EmbeddedRti.shared()` was called.
 

@@ -109,6 +109,14 @@ final class Native {
    /** Evoke Multiple Callbacks (10.58): delivers callbacks on the calling thread. */
    static native boolean evokeMultipleCallbacks(long ambassador, double minimum, double maximum);
 
+   /**
+    * Delivers the callbacks of one connection on the calling thread, the only one that does, for {@code slice}
+    * seconds.
+    *
+    * @return false, without a callback, once the connection is over: the thread has nothing left to do
+    */
+   static native boolean serve(long ambassador, long connection, double slice);
+
    /** Enable Callbacks (10.59). */
    static native void enableCallbacks(long ambassador);
 
@@ -170,6 +178,9 @@ final class Native {
     * response and records the requests. For the tests of this library; it serves one connection.
     */
    static native long mockNew();
+
+   /** Gives the ambassador another scripted link, for its next connection. */
+   static native void mockRenew(long ambassador);
 
    /** Scripts a serialized {@code CallResponse} as the response to the next call. */
    static native void mockPushReply(long ambassador, byte[] response);

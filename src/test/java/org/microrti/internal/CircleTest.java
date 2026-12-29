@@ -13,6 +13,7 @@ import hla.rti1516_2025.exceptions.FederateIsExecutionMember;
 import hla.rti1516_2025.exceptions.RTIinternalError;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -32,6 +33,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.microrti.EmbeddedRti;
 import org.microrti.MicroRtiAmbassador;
 import org.microrti.testing.Federate;
+import org.microrti.testing.Jvm;
 
 /**
  * Callbacks in progress that wait for each other. The end of a connection, Disable Callbacks and the Evoke
@@ -745,8 +747,8 @@ class CircleTest {
 
    /**
     * More virtual threads than there are processors connect and end one RTI ambassador. A virtual thread that waits
-    * inside the native library keeps the thread that carries it, and the one whose turn it is may need one to go
-    * on: they do not all wait there.
+    * inside the native library keeps the thread that carries it, which the others need to go on: they do not all
+    * wait there.
     */
    @Test
    @EnabledForJreRange(min = JRE.JAVA_21)
@@ -782,5 +784,21 @@ class CircleTest {
       assertEquals(Collections.emptyList(), failures);
       assertTrue(connections.get() > 0);
       embedded.close();
+   }
+
+   /**
+    * Callbacks on virtual threads, as many as there are threads to carry them, end the connection another virtual
+    * thread is ending: each keeps its carrier while it waits for that one, which therefore gives up its own only
+    * once it has let the next one in.
+    */
+   @ParameterizedTest(name = "{0} carriers")
+   @EnabledForJreRange(min = JRE.JAVA_21)
+   @ValueSource(ints = {1, 2, 5})
+   void whoEndsAConnectionNeedsNoCarrierTheCallbacksKeep(int carriers) throws Exception {
+      List<String> options = Arrays.asList("-Djdk.virtualThreadScheduler.parallelism=" + carriers,
+         "-Djdk.virtualThreadScheduler.maxPoolSize=" + carriers);
+      Jvm.Outcome outcome = Jvm.run(options, CarrierProbe.class, Integer.toString(carriers));
+      assertEquals(0, outcome.exitCode, outcome.toString());
+      assertTrue(outcome.output.contains("every connection ended"), outcome.toString());
    }
 }

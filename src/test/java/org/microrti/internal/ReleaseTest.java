@@ -169,6 +169,7 @@ class ReleaseTest {
       assertEquals(released, refusal(() -> Native.call(handle, new byte[0])));
       assertEquals(released, refusal(() -> Native.state(handle)));
       assertEquals(released, refusal(() -> Native.evokeCallback(handle, 0.0)));
+      assertEquals(released, refusal(() -> Native.serve(handle, 1, 0.0)));
       assertEquals(released, refusal(() -> Native.connect(handle, new Object(), 1, null, null)));
       assertEquals(released, refusal(() -> Native.disconnect(handle, false)));
       assertEquals(released, refusal(() -> Native.close(handle, false)));

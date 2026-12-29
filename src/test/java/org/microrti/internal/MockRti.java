@@ -15,7 +15,7 @@ import org.microrti.testing.Recorder;
 /**
  * An RTI ambassador on the scripted link of the native library: every call is answered with an empty
  * success response unless the test scripts another one, the requests are recorded, and the test plays the
- * RTI for callbacks and faults. It serves one connection.
+ * RTI for callbacks and faults. It serves one connection, and another one after {@link #renew}.
  */
 final class MockRti {
    final RtiAmbassadorImpl rti = new RtiAmbassadorImpl(Native.mockNew());
@@ -69,6 +69,11 @@ final class MockRti {
 
    void loseConnection(String fault) {
       Native.mockLoseConnection(rti.handle, fault);
+   }
+
+   /** An RTI for the next connection, once this one is over. */
+   void renew() {
+      Native.mockRenew(rti.handle);
    }
 
    /** The names of the request messages received since the last time. */

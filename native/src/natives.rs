@@ -12,13 +12,12 @@ use jni::sys::{jboolean, jdouble, jint, jlong};
 use jni::{Env, NativeMethod, native_method};
 use microrti_client::embedded::{EmbeddedRti, FomUrlPolicy, RtiConfig};
 use microrti_client::proto;
-use microrti_client::testing::MockLink;
 use microrti_client::{
     Credentials, FomModule, HLA_VERSION, ResignAction, RtiConfiguration, RtiError, request_name,
 };
 use prost::Message;
 
-use crate::ambassador::{AMBASSADORS, Ambassador, Source};
+use crate::ambassador::{AMBASSADORS, Ambassador, Script, Source};
 use crate::embedded::{self, EMBEDDED, is_shared, shared};
 use crate::ending;
 use crate::errors::{Outcome, ThrowNative, internal};
@@ -55,6 +54,7 @@ pub const METHODS: &[NativeMethod] = &[
     native!(resign(ambassador: jlong, action: jint)),
     native!(evoke_callback(ambassador: jlong, minimum: jdouble) -> jboolean),
     native!(evoke_multiple_callbacks(ambassador: jlong, minimum: jdouble, maximum: jdouble) -> jboolean),
+    native!(serve(ambassador: jlong, connection: jlong, slice: jdouble) -> jboolean),
     native!(enable_callbacks(ambassador: jlong)),
     native!(disable_callbacks(ambassador: jlong)),
     native!(state(ambassador: jlong) -> jint),
@@ -70,6 +70,7 @@ pub const METHODS: &[NativeMethod] = &[
     native!(embedded_set_fom_url_timeout(embedded: jlong, timeout: jdouble)),
     native!(embedded_fom_url_timeout(embedded: jlong) -> jdouble),
     native!(mock_new() -> jlong),
+    native!(mock_renew(ambassador: jlong)),
     native!(mock_push_reply(ambassador: jlong, response: jbyte[])),
     native!(mock_push_exception(ambassador: jlong, name: JString, details: JString)),
     native!(mock_push_no_reply(ambassador: jlong)),
@@ -304,6 +305,16 @@ fn evoke_multiple_callbacks<'local>(
     Ok(AMBASSADORS.get(ambassador)?.evoke(seconds(minimum), Some(seconds(maximum)))?)
 }
 
+fn serve<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    ambassador: jlong,
+    connection: jlong,
+    slice: jdouble,
+) -> Outcome<jboolean> {
+    Ok(AMBASSADORS.get(ambassador)?.serve(connection, seconds(slice))?)
+}
+
 fn enable_callbacks<'local>(
     _env: &mut Env<'local>,
     _class: JClass<'local>,
@@ -460,7 +471,11 @@ fn embedded_fom_url_timeout<'local>(
 // ---- For the tests of the Java side: an RTI ambassador on a scripted link ----
 
 fn mock_new<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> Outcome<jlong> {
-    Ok(AMBASSADORS.insert(Ambassador::new(Source::Mock(MockLink::new()))))
+    Ok(AMBASSADORS.insert(Ambassador::new(Source::Mock(Script::new()))))
+}
+
+fn mock_renew<'local>(_env: &mut Env<'local>, _class: JClass<'local>, ambassador: jlong) -> Outcome<()> {
+    Ok(AMBASSADORS.get(ambassador)?.renew_mock()?)
 }
 
 fn mock_push_reply<'local>(

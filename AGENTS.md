@@ -48,7 +48,8 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   anything that comes from Java or from the network.
 * **No thread of the native library enters Java.** Callbacks are delivered inside Evoke Callback and Evoke
   Multiple Callbacks, on the Java thread that invoked them; the model `HLA_IMMEDIATE` is a Java daemon
-  thread that evokes. The Rust client is always connected in its EVOKED model.
+  thread that evokes, through `Native.serve`, which serves the connection of that thread and no later one. The
+  Rust client is always connected in its EVOKED model.
 * **No Java exception crosses the native library.** `AmbassadorBase.deliver` catches everything and returns
   the failure as text; the Rust client reports it to the RTI as `FederateInternalError`.
 * **The Rust client keeps the state.** Connect, Disconnect, Join, Resign, Evoke Callback, Evoke Multiple
@@ -65,7 +66,9 @@ test passes without having run it. After a change of `native/Cargo.toml`, run `c
   not wait: a circle that is none makes a `close()` return too early. The shutdown hook waits for no callback:
   one of them may be what stops the virtual machine.
 * **A virtual thread that waits in the native library keeps its carrier.** What it waits for must not need
-  one: threads outside any callback wait for the turn in Java, all but one.
+  one. A callback on a virtual thread never gives up its own; who has the turn outside a callback waits in the
+  native library only, and joins a thread, takes a lock or enters a monitor once it has left the turn. Threads
+  outside any callback wait for the turn in Java, all but one.
 * **The native library holds no strong reference to a Java object.** The receiver of the callbacks is a
   weak reference: an ambassador nobody can reach is released by its `Cleaner`.
 * **The conformance page follows the code.** `docs/CONFORMANCE.md` gives each choice made where the

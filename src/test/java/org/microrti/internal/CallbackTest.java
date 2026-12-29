@@ -51,7 +51,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.microrti.internal.wire.ProtoWriter;
 import org.microrti.testing.Federate;
 import org.microrti.testing.Recorder;
@@ -395,6 +399,79 @@ class CallbackTest {
       // The scripted link is gone: there is nothing to connect to again.
       assertThrows(ConnectionFailed.class,
          () -> mock.rti.connect(mock.recorder.ambassador, CallbackModel.HLA_EVOKED));
+   }
+
+   /** What keeps the Connection Lost of a connection in the model HLA_IMMEDIATE from its federate. */
+   private enum Untold {
+      CALLBACKS_DISABLED, CALLBACK_IN_PROGRESS, CONNECT_THAT_FAILED
+   }
+
+   private static Stream<Arguments> untoldAndNextModels() {
+      return Stream.of(Untold.values())
+         .flatMap(untold -> Stream.of(CallbackModel.values()).map(model -> Arguments.of(untold, model)));
+   }
+
+   /**
+    * A connection in the model HLA_IMMEDIATE is lost, and the ambassador connects again before its federate was
+    * told. The thread of the lost connection delivers nothing of the new one: in the model HLA_EVOKED its
+    * callbacks wait for an evoke, in the model HLA_IMMEDIATE they come on the thread of the new connection.
+    */
+   @ParameterizedTest(name = "{0}, then {1}")
+   @MethodSource("untoldAndNextModels")
+   void theThreadOfALostConnectionDeliversNothingOfTheNextOne(Untold untold, CallbackModel model) throws Exception {
+      MockRti mock = new MockRti().connect(CallbackModel.HLA_IMMEDIATE);
+      CountDownLatch release = new CountDownLatch(untold == Untold.CALLBACK_IN_PROGRESS ? 1 : 0);
+      mock.recorder.hook(event -> assertTrue(release.await(WAIT, TimeUnit.MILLISECONDS)));
+      mock.pushCallback("SynchronizationPointRegistrationSucceeded", label("first"));
+      awaitCount(mock.recorder, 1);
+      Thread old = mock.recorder.events().get(0).thread;
+      if (untold != Untold.CALLBACK_IN_PROGRESS) {
+         mock.rti.disableCallbacks();
+      }
+      mock.loseConnection("the cable was cut");
+      assertThrows(NotConnected.class, () -> mock.rti.getObjectClassHandle("Vehicle"));
+      if (untold == Untold.CONNECT_THAT_FAILED) {
+         assertThrows(ConnectionFailed.class, () -> mock.rti.connect(new NullFederateAmbassador(), model));
+      }
+      mock.renew();
+
+      Recorder next = new Recorder();
+      ExecutorService pool = Executors.newSingleThreadExecutor();
+      try {
+         Future<?> connect = pool.submit(() -> mock.rti.connect(next.ambassador, model));
+         if (untold == Untold.CALLBACK_IN_PROGRESS) {
+            // Connect waits for the callback of the lost connection, and is known to.
+            awaitOneWait();
+            release.countDown();
+         }
+         connect.get(WAIT, TimeUnit.MILLISECONDS);
+      } finally {
+         release.countDown();
+         pool.shutdownNow();
+      }
+      mock.pushCallback("SynchronizationPointRegistrationSucceeded", label("next"));
+      old.join(WAIT);
+      assertFalse(old.isAlive(), "the thread of the lost connection ends");
+      if (model == CallbackModel.HLA_EVOKED) {
+         assertEquals(Collections.emptyList(), next.events(), "nobody has evoked");
+         mock.rti.evokeMultipleCallbacks(0.0, 5.0);
+      }
+      awaitCount(next, 1);
+      Thread deliverer = next.events().get(0).thread;
+      assertNotSame(old, deliverer);
+      assertEquals(model == CallbackModel.HLA_EVOKED, deliverer == Thread.currentThread(), deliverer.getName());
+      assertEquals("next", next.events().get(0).argument(0));
+      mock.rti.disconnect();
+      assertEquals(1, next.count(), next.events().toString());
+      assertEquals(1, mock.recorder.count(), "Connect ends what is left of the lost connection");
+   }
+
+   private static void awaitOneWait() throws InterruptedException {
+      long deadline = System.nanoTime() + WAIT * 1_000_000;
+      while (Native.waits() != 1) {
+         assertTrue(System.nanoTime() < deadline, () -> Native.waits() + " waits in place of one");
+         Thread.sleep(2);
+      }
    }
 
    /**

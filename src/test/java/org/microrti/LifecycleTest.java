@@ -104,7 +104,7 @@ class LifecycleTest {
          assertTrue(thread.getName().startsWith("microrti-callbacks-"), thread.getName());
          // The last callback is recorded before it returns, and an error inside a callback is a failed callback
          // that does not stop the thread: it is stopped once it waits in the native library, out of any callback.
-         awaitInNative(new AtomicReference<>(thread), "evokeMultipleCallbacks");
+         awaitInNative(new AtomicReference<>(thread), "serve");
          thread.stop();
          thread.join(Federate.WAIT_MILLIS);
          assertFalse(thread.isAlive());

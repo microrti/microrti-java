@@ -131,7 +131,9 @@ the known deviations and the inconsistencies of the Java API noticed on the way 
   connection. Callbacks of one federate never run concurrently, and a callback may invoke any service but
   the six of 12.8. A federate ambassador given to several RTI ambassadors is called by one of them at a
   time. An exception thrown by a callback is reported to the RTI as `FederateInternalError`
-  and logged (`System.Logger` `org.microrti`); it does not stop the delivery.
+  and logged (`System.Logger` `org.microrti`); it does not stop the delivery. A virtual thread that evokes
+  keeps the thread that carries it until the evoke returns, callbacks included: as many of them as there are
+  processors leave none to the other virtual threads meanwhile.
 * **Null arguments.** A null user-supplied tag is the empty tag, as federates written for other libraries
   expect. A null logical time or lookahead, like one of the other time implementation, is no time of the
   federation execution: the RTI refuses it with `InvalidLogicalTime` or `InvalidLookahead`, or with an

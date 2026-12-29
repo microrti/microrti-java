@@ -75,6 +75,7 @@ import java.util.Objects;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -142,13 +143,13 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    /**
     * Held outside any callback by who asks for the turn or has it ({@link #takeTurn}). A virtual thread that waits
-    * inside the native library keeps the thread that carries it, which the one that has the turn may need to go
-    * on: here it does not, and one of them at most waits there.
+    * inside the native library keeps the thread that carries it, which the rest of the program may need: here it
+    * does not, and of the threads outside any callback one at most waits there.
     */
    private final ReentrantLock outside = new ReentrantLock();
 
-   /** The connections whose callbacks may still arrive, by number. */
-   private final ConcurrentHashMap<Long, Connection> connections = new ConcurrentHashMap<>();
+   /** The connections whose callbacks may still arrive, by number. A map without locks: see {@link #takeTurn}. */
+   private final ConcurrentSkipListMap<Long, Connection> connections = new ConcurrentSkipListMap<>();
 
    private final AtomicReference<Connection> current = new AtomicReference<>();
 
@@ -195,9 +196,7 @@ abstract class AmbassadorBase implements AutoCloseable {
       final boolean immediate;
       /** What Close and Disconnect wait for: the thread of the HLA_IMMEDIATE model. */
       volatile Thread thread;
-      /** Guarded by this object: a Disconnect is in progress; the connection is over. */
-      boolean paused;
-      boolean ended;
+      volatile boolean ended;
 
       Connection(long id, FederateAmbassador federate, boolean immediate) {
          this.id = id;
@@ -725,6 +724,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          w.bytes(2, data == null ? new byte[0] : data);
          credentialsBytes = w.toByteArray();
       }
+      Connection connection = new Connection(CONNECTIONS.incrementAndGet(), federateAmbassador,
+         callbackModel == CallbackModel.HLA_IMMEDIATE);
       FederateGate gate = FederateGate.stepOut();
       if (!takeTurn()) {
          FederateGate.stepIn(gate);
@@ -736,8 +737,6 @@ abstract class AmbassadorBase implements AutoCloseable {
             "the callback in progress of this RTI ambassador waits for the one that invokes Connect");
       }
       try {
-         Connection connection = new Connection(CONNECTIONS.incrementAndGet(), federateAmbassador,
-            callbackModel == CallbackModel.HLA_IMMEDIATE);
          // Known before the native library can deliver its first callback.
          connections.put(connection.id, connection);
          byte[] result;
@@ -756,7 +755,8 @@ abstract class AmbassadorBase implements AutoCloseable {
          } finally {
             Reference.reachabilityFence(this);
          }
-         // A connection that was lost and whose Connection Lost was never delivered ends here.
+         // A connection that was lost and whose Connection Lost was never delivered ends here; the native library
+         // has seen to it that its thread delivers nothing any more.
          Connection previous = current.getAndSet(connection);
          if (previous != null) {
             end(previous);
@@ -812,14 +812,13 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
       FederateGate gate = FederateGate.stepOut();
       boolean turn = takeTurn();
+      Connection connection = null;
+      boolean over = false;
       try {
-         Connection connection = current.get();
-         pause(connection, true);
-         boolean over;
+         connection = current.get();
          try {
             over = Native.disconnect(handle, turn);
          } catch (NativeException e) {
-            pause(connection, false);
             RTIexception exception = Exceptions.create(e.name(), e.details());
             raise(exception, FederateIsExecutionMember.class);
             raise(exception, CallNotAllowedFromWithinCallback.class);
@@ -829,12 +828,12 @@ abstract class AmbassadorBase implements AutoCloseable {
          }
          if (connection != null) {
             end(connection);
-            if (turn && over) {
-               awaitThread(connection);
-            }
          }
       } finally {
          leaveTurn(turn);
+         if (turn && over) {
+            awaitThread(connection);
+         }
          FederateGate.stepIn(gate);
       }
    }
@@ -842,6 +841,10 @@ abstract class AmbassadorBase implements AutoCloseable {
    /**
     * Waits for the end of a Connect, a Disconnect or a Close of another thread, which one of them at a time does
     * outside the callbacks. The native library keeps the turn: it knows what that thread waits for.
+    *
+    * <p>Who has the turn waits inside the native library only, never in Java: for no lock, no monitor and no
+    * thread. A virtual thread that waits in Java gives up its carrier, and needs one to go on; the callbacks that
+    * wait for the turn may keep all of them meanwhile, when they run on virtual threads.
     *
     * @return false, without the turn, when that thread waits for a callback that waits for the calling one,
     *         directly or through others
@@ -917,18 +920,19 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
       FederateGate gate = FederateGate.stepOut();
       boolean turn = takeTurn();
+      Connection connection = null;
+      boolean over = false;
       try {
-         Connection connection = current.get();
-         pause(connection, true);
-         boolean over = closeNative(turn);
+         connection = current.get();
+         over = closeNative(turn);
          if (connection != null) {
             end(connection);
-            if (turn && over) {
-               awaitThread(connection);
-            }
          }
       } finally {
          leaveTurn(turn);
+         if (turn && over) {
+            awaitThread(connection);
+         }
          FederateGate.stepIn(gate);
       }
    }
@@ -945,27 +949,18 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
    }
 
-   private static void pause(Connection connection, boolean paused) {
-      if (connection != null) {
-         synchronized (connection) {
-            connection.paused = paused;
-            connection.notifyAll();
-         }
-      }
-   }
-
    private void end(Connection connection) {
-      synchronized (connection) {
-         connection.ended = true;
-         connection.notifyAll();
-      }
+      connection.ended = true;
       connections.remove(connection.id, connection);
       current.compareAndSet(connection, null);
    }
 
-   /** Waits for the thread of the HLA_IMMEDIATE model to end; it does as soon as it leaves the library. */
+   /**
+    * Waits for the thread of the HLA_IMMEDIATE model to end; it does as soon as it leaves the library. For who has
+    * left the turn: see {@link #takeTurn}.
+    */
    private static void awaitThread(Connection connection) {
-      Thread thread = connection.thread;
+      Thread thread = connection == null ? null : connection.thread;
       if (thread == null || thread == Thread.currentThread()) {
          return;
       }
@@ -1221,22 +1216,12 @@ abstract class AmbassadorBase implements AutoCloseable {
    private void deliverImmediately(Connection connection) {
       boolean over = false;
       try {
-         while (true) {
-            synchronized (connection) {
-               while (connection.paused && !connection.ended) {
-                  try {
-                     connection.wait();
-                  } catch (InterruptedException e) {
-                     // Only the end of the connection stops this thread.
-                  }
-               }
-               if (connection.ended) {
-                  over = true;
-                  return;
-               }
-            }
-            Native.evokeMultipleCallbacks(handle, SLICE, SLICE);
+         while (!connection.ended && Native.serve(handle, connection.id, SLICE)) {
+            // Once more.
          }
+         // Unless whoever ended the connection has done so: a Connect that fails after a loss does not.
+         end(connection);
+         over = true;
       } catch (RuntimeException | Error e) {
          LOG.log(System.Logger.Level.WARNING, "the callback thread of an RTI ambassador stops; its connection is closed",
             e);
@@ -1251,15 +1236,14 @@ abstract class AmbassadorBase implements AutoCloseable {
 
    /** Ends a connection whose thread stopped; closes it in the native library unless it has ended already. */
    private void stopped(Connection connection) {
-      // Who ends the connection from here on has the turn, which this thread is about to wait for: it does not
-      // wait for this thread.
+      // Nobody needs to wait for this thread any more, which is about to wait for the turn.
       connection.thread = null;
-      if (hasEnded(connection)) {
+      if (connection.ended) {
          return;
       }
       boolean turn = takeTurn();
       try {
-         if (!hasEnded(connection)) {
+         if (!connection.ended) {
             // Neither Close, Disconnect nor Connection Lost ended it meanwhile: it is the native connection.
             closeNative(turn);
             end(connection);
@@ -1269,16 +1253,10 @@ abstract class AmbassadorBase implements AutoCloseable {
       }
    }
 
-   private static boolean hasEnded(Connection connection) {
-      synchronized (connection) {
-         return connection.ended;
-      }
-   }
-
    /**
-    * Called by the native library, inside Evoke Callback or Evoke Multiple Callbacks, with one callback
-    * request of the connection {@code connectionId} and the name of the logical time implementation its times
-    * are in (null before the first Join of the connection).
+    * Called by the native library, inside Evoke Callback, Evoke Multiple Callbacks or {@link Native#serve}, with
+    * one callback request of the connection {@code connectionId} and the name of the logical time implementation
+    * its times are in (null before the first Join of the connection).
     *
     * @return null when the federate ambassador returned, else the description of its failure, which the
     *         RTI is told as {@code FederateInternalError}. Nothing is ever thrown into the native library.
