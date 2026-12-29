@@ -75,8 +75,6 @@ struct InProgress {
     connection: u64,
     /// The thread that delivers it, by [`this_thread`].
     thread: usize,
-    /// How often the callbacks had been opened when it began.
-    opened: u64,
     orders: Orders,
 }
 
@@ -85,10 +83,6 @@ struct Progress {
     /// How many callbacks have begun.
     begun: u64,
     now: Option<InProgress>,
-    /// How often the client was made to enable the callbacks, which Connect and the end of a connection do too.
-    opened: u64,
-    /// How many of these are not done yet.
-    opening: usize,
 }
 
 /// The callbacks of one RTI ambassador: one at a time, whatever the number of its connections.
@@ -120,7 +114,6 @@ impl Callbacks {
                 number: progress.begun,
                 connection: connection.number,
                 thread: this_thread(),
-                opened: progress.opened,
                 orders: Orders::default(),
             });
         }
@@ -165,7 +158,6 @@ impl Callbacks {
         if progress.now.is_none() {
             return Ok(None);
         }
-        progress.opened += 1;
         allowed()?;
         let Some(now) = &mut progress.now else { return Ok(None) };
         now.orders.disable = true;
@@ -175,7 +167,6 @@ impl Callbacks {
     /// Enables the callbacks with `enable`, whatever the callback in progress was ordered.
     pub fn enable<E>(&self, enable: impl FnOnce() -> Result<(), E>) -> Result<(), E> {
         let mut progress = lock(&self.progress);
-        progress.opened += 1;
         enable()?;
         if let Some(now) = &mut progress.now {
             now.orders.disable = false;
@@ -183,29 +174,9 @@ impl Callbacks {
         Ok(())
     }
 
-    /// Runs `open`, after which the callbacks may be enabled again.
-    pub fn open<T>(&self, open: impl FnOnce() -> T) -> T {
-        {
-            let mut progress = lock(&self.progress);
-            progress.opened += 1;
-            progress.opening += 1;
-        }
-        let result = open();
-        lock(&self.progress).opening -= 1;
-        result
-    }
-
-    /// What a thread waits for that is about to evoke callbacks.
-    pub fn evoked(self: &Arc<Self>) -> Awaited {
-        let begun = lock(&self.progress).begun;
-        Awaited::Any { of: Arc::clone(self), begun, closed: None }
-    }
-
-    /// What a thread waits for that is about to disable the callbacks.
-    pub fn disabled(self: &Arc<Self>) -> Awaited {
-        let progress = lock(&self.progress);
-        let closed = (progress.opening == 0).then_some(progress.opened);
-        Awaited::Any { of: Arc::clone(self), begun: progress.begun, closed }
+    /// What a thread waits for that is about to have the client evoke or disable the callbacks.
+    pub fn any(self: &Arc<Self>) -> Awaited {
+        Awaited::Any { of: Arc::clone(self), begun: lock(&self.progress).begun }
     }
 
     /// Waits until the callback with this number has returned and its orders are carried out.
@@ -281,11 +252,10 @@ pub enum Awaited {
     /// on for the next callback.
     Any {
         of: Arc<Callbacks>,
-        /// How many callbacks had begun before the wait: without a doubt it is for one of these...
+        /// How many callbacks had begun before the wait: without a doubt it is for one of these. When a later one
+        /// begins, the client may be done, or may have refused at once, as it does during a save: the thread that
+        /// waited has not told yet.
         begun: u64,
-        /// ... or for any one, if the client was to disable the callbacks and they were opened no more than so
-        /// often when it began: none begins after the client has done so.
-        closed: Option<u64>,
     },
     /// The turn.
     Turn(Arc<Turn>),
@@ -301,9 +271,7 @@ impl Awaited {
             Awaited::Earlier(callbacks, connection) => {
                 callbacks.now(|now| (now.connection < *connection).then_some((now.thread, false)))
             }
-            Awaited::Any { of, begun, closed } => {
-                of.now(|now| Some((now.thread, now.number > *begun && *closed != Some(now.opened))))
-            }
+            Awaited::Any { of, begun } => of.now(|now| Some((now.thread, now.number > *begun))),
             // Who has it, not a thread: see `circle`.
             Awaited::Turn(_) => None,
         }
@@ -455,6 +423,18 @@ fn circle(waits: &[Waiting], thread: usize, turn: Option<&Arc<Turn>>, awaited: &
     None
 }
 
+/// Whether the calling thread would close a circle by waiting for this and, if so, whether there is a doubt.
+#[cfg(test)]
+pub fn doubt(awaited: &Awaited) -> Option<bool> {
+    circle(&lock(&WAITS).all, this_thread(), None, awaited).map(|circle| circle.doubt)
+}
+
+/// Whether this thread, by [`this_thread`], waits for something.
+#[cfg(test)]
+pub fn waits(thread: usize) -> bool {
+    lock(&WAITS).all.iter().any(|waiting| waiting.thread == thread)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -552,35 +532,22 @@ mod tests {
     }
 
     #[test]
-    fn a_callback_that_begins_after_a_wait_is_doubted_unless_nothing_let_it() {
+    fn a_callback_that_begins_after_a_wait_is_doubted() {
         let ambassador = Arc::<Callbacks>::default();
-        let evoked = ambassador.evoked();
-        let disabled = ambassador.disabled();
+        let any = ambassador.any();
         let mut first = Running::begin(&ambassador, 1);
         let thread = first.inside(this_thread);
-        assert_eq!(evoked.holder(), Some((thread, true)));
-        assert_eq!(disabled.holder(), Some((thread, false)));
+        assert_eq!(any.holder(), Some((thread, true)));
         // What is waited for now began before.
-        assert_eq!(ambassador.evoked().holder(), Some((thread, false)));
-        // Enabled too late for this one.
-        ambassador.enable(|| Ok::<_, ()>(())).unwrap();
-        assert_eq!(disabled.holder(), Some((thread, false)));
+        assert_eq!(ambassador.any().holder(), Some((thread, false)));
         first.end();
-        assert_eq!(disabled.holder(), None);
-
-        let mut second = Running::begin(&ambassador, 1);
-        assert_eq!(disabled.holder(), Some((second.inside(this_thread), true)));
-        second.end();
-        // Whoever began to open the callbacks before the wait may do so after it.
-        let disabled = ambassador.open(|| ambassador.disabled());
-        let third = Running::begin(&ambassador, 1);
-        assert_eq!(disabled.holder(), Some((third.inside(this_thread), true)));
+        assert_eq!(any.holder(), None);
     }
 
     #[test]
     fn a_circle_through_a_new_connection_is_seen_once_it_has_lasted() {
         let (ambassador, other) = (Arc::<Callbacks>::default(), Running::new());
-        let any = ambassador.evoked();
+        let any = ambassador.any();
         let wait = other.inside(move || Wait::begin(any, None).unwrap());
         // Begun after the wait: the client may have ended it, or go on with this callback.
         let mut next = Running::begin(&ambassador, 1);
@@ -605,7 +572,7 @@ mod tests {
         let (outer, waiting) = (Running::new(), Running::new());
         let evoked = Arc::<Callbacks>::default();
         assert!(waiting.waits_for(&outer));
-        let (this_one, awaited) = (evoked.evoked(), waiting.this_one());
+        let (this_one, awaited) = (evoked.any(), waiting.this_one());
         outer.inside(move || {
             let _evoke = Wait::begin(this_one, None).unwrap();
             let callback = || {
@@ -633,7 +600,7 @@ mod tests {
             // The callback of `a` waits for the turn, and the one of `b` for `a`: who has the turn waits for
             // nothing yet.
             let answer = takes_turn(&a);
-            while !lock(&WAITS).all.iter().any(|waiting| waiting.thread == a_thread(&a)) {
+            while !waits(a_thread(&a)) {
                 thread::yield_now();
             }
             assert!(b.waits_for(&a));

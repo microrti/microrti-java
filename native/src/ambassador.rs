@@ -212,7 +212,7 @@ impl<F: Fn(&[u8], Option<&str>) -> Option<String>> Receiver<F> {
             let _ = rti.as_ref().map(RtiAmbassador::disable_callbacks);
         };
         let close = || {
-            let _ = self.callbacks.open(|| rti.as_ref().map(RtiAmbassador::close));
+            let _ = rti.as_ref().map(RtiAmbassador::close);
         };
         let callback = || (self.deliver)(&request.encode_to_vec(), time.as_deref());
         self.callbacks.deliver(&self.end.0, callback, disable, close).flatten()
@@ -359,8 +359,7 @@ impl Ambassador {
                 Some(failure) => Err(FederateInternalError::new(failure)),
             }
         };
-        let connect = || self.rti.connect_raw(federate, CallbackModel::Evoked, configuration, credentials);
-        let result = self.callbacks.open(connect)?;
+        let result = self.rti.connect_raw(federate, CallbackModel::Evoked, configuration, credentials)?;
         connection.made.store(true, Ordering::SeqCst);
         Ok(result)
     }
@@ -381,7 +380,7 @@ impl Ambassador {
     pub fn close(&self, turn: bool) -> bool {
         if self.within_callback() {
             self.served.end();
-            self.callbacks.open(|| self.rti.close());
+            self.rti.close();
             return false;
         }
         if turn && self.finish() {
@@ -417,7 +416,7 @@ impl Ambassador {
             Some(None) => return false,
             wait => wait,
         };
-        self.callbacks.open(|| self.rti.close());
+        self.rti.close();
         // The client lets go of the receiver, but the thread that was delivering the last callback may be
         // the one that drops it, a moment after the client tells that the connection has ended.
         for connection in connections.iter().filter(|connection| connection.made.load(Ordering::SeqCst)) {
@@ -429,7 +428,7 @@ impl Ambassador {
 
     /// Waits for the thread that served the connection, which is over, to be out of [`Ambassador::serve`].
     fn dismiss(&self) {
-        self.served.wait(|| self.callbacks.open(|| self.rti.close()));
+        self.served.wait(|| self.rti.close());
     }
 
     /// Ends the connection now and leaves the rest to the callback in progress; returns false when there is
@@ -504,7 +503,7 @@ impl Ambassador {
             // For the client to refuse (12.8).
             None
         } else {
-            match Wait::begin(self.callbacks.evoked(), None) {
+            match Wait::begin(self.callbacks.any(), None) {
                 None => return Ok(false),
                 wait => wait,
             }
@@ -533,8 +532,13 @@ impl Ambassador {
         if self.within_callback() || !delivering() {
             return self.rti.disable_callbacks();
         }
+        self.disable_and_wait()
+    }
+
+    /// [`Ambassador::disable_callbacks`] for a callback of another ambassador.
+    fn disable_and_wait(&self) -> RtiResult<()> {
         loop {
-            let awaited = self.callbacks.disabled();
+            let awaited = self.callbacks.any();
             // The callback in progress does it in every case: the end of the wait is then seen here, not in the
             // client. Refused during a save or a restore like Disable Callbacks, but without waiting. No
             // callback can begin before the one in progress has returned, enabled or not.
@@ -545,7 +549,7 @@ impl Ambassador {
                 }
                 return Ok(());
             }
-            // The client waits only for a callback that begins right now.
+            // The client waits only for a callback that begins right now, and not at all when it refuses.
             if let Some(_wait) = Wait::begin(awaited, None) {
                 return self.rti.disable_callbacks();
             }
@@ -628,9 +632,74 @@ fn deliver(
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::{self, Write as _};
+    use std::sync::mpsc;
     use std::thread;
 
+    use microrti_client::proto::{InitiateFederateSave, callback_request};
+
     use super::*;
+    use crate::ending::this_thread;
+    use crate::waiting::{doubt, waits};
+
+    const NOTHING: fn() = || {};
+
+    /// Where something is written that stops until the other end of the channel is dropped.
+    struct Stopped {
+        reached: mpsc::Sender<()>,
+        go_on: mpsc::Receiver<()>,
+    }
+
+    impl fmt::Write for Stopped {
+        fn write_str(&mut self, _: &str) -> fmt::Result {
+            let _ = self.reached.send(());
+            let _ = self.go_on.recv();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_disable_that_the_client_refuses_closes_no_circle() {
+        let saving = Ambassador::new(Source::Mock(Script::new()));
+        saving.connect_to(|_, _| None, None, None).unwrap();
+        saving.join(None, "one", "Saved", None).unwrap();
+        let save = InitiateFederateSave { label: "label".to_owned() };
+        saving.mock().unwrap().push_callback(callback_request::CallbackRequest::InitiateFederateSave(save));
+        saving.evoke(Duration::from_secs(60), None).unwrap();
+        let polling = Arc::<Callbacks>::default();
+        thread::scope(|scope| {
+            // The client writes with its state locked: it cannot answer meanwhile.
+            let (reached, writing) = mpsc::channel();
+            let (answer, go_on) = mpsc::channel();
+            let rti = &saving.rti;
+            scope.spawn(move || write!(Stopped { reached, go_on }, "{rti:?}"));
+            writing.recv().unwrap();
+
+            let (begun, begins) = mpsc::channel();
+            let (disabling, asked) = (&saving, &polling);
+            let refused = scope.spawn(move || {
+                let callback = || {
+                    begun.send(this_thread()).unwrap();
+                    disabling.disable_and_wait()
+                };
+                asked.deliver(&Connection::new(1), callback, NOTHING, NOTHING)
+            });
+            let thread = begins.recv().unwrap();
+            while !waits(thread) {
+                thread::yield_now();
+            }
+
+            // A callback begins right now, and waits for the one that asks.
+            let callback = || {
+                assert_eq!(doubt(&polling.any()), Some(true));
+                drop(answer);
+                assert!(Wait::begin(polling.any(), None).is_some());
+            };
+            saving.callbacks.deliver(&Connection::new(2), callback, NOTHING, NOTHING).unwrap();
+            let refusal = refused.join().unwrap().unwrap().unwrap_err();
+            assert_eq!(refusal.kind, ExceptionKind::SaveInProgress);
+        });
+    }
 
     #[test]
     fn a_thread_serves_its_connection_and_no_later_one() {
