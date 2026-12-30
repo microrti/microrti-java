@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-30
+
+### Changed
+
+- On top of the Rust crates 0.8.4 of MicroRTI (they were 0.8.3); the CI tests against the server of that release.
+  A federate needs no change.
+
 ## [0.1.4] - 2026-12-29
 
 ### Changed
